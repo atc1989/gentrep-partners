@@ -1,6 +1,6 @@
 import { Elysia, status, t } from "elysia";
 import { anon, must, serviceClient } from "../db";
-import { confirmMail, memberMail, resetMail, sendMail } from "../email";
+import { confirmMail, memberLoginMail, memberMail, resetMail, sendMail } from "../email";
 import { siteOrigin } from "../env";
 import { allow, clientIp } from "../limits";
 import { TOKEN_RE, hashToken, memberToken } from "../member";
@@ -9,7 +9,7 @@ import { NOTICE_VERSION, cleanText, isSlug, normalizeMobile, type MemberCard, ty
 
 // The public routes: no sign-in, so each has its own per-visitor limit. Exactly these and nothing else are open
 // (playbook: 02 - Auth and Roles, "API auth gate"; round-4 decision): site lookup, slug check, tenant sign-up,
-// registration, the member card behind a private link, and password-reset request.
+// registration, the member card behind a private link, the member sign-in link request, and password-reset request.
 
 const OK = { ok: true } as const;
 
@@ -19,6 +19,28 @@ function limit(headers: Record<string, string | undefined>, name: string, max: n
 
 const linkFor = (slug: string | null, tokenHash: string, type: string) =>
   `${siteOrigin(slug)}/auth/confirm#token_hash=${encodeURIComponent(tokenHash)}&type=${encodeURIComponent(type)}`;
+
+/** Sends the sign-in link when, and only when, this address is a registrant of this active site. Never throws to the caller. */
+async function sendMemberLink(slug: string, email: string) {
+  const { hash } = await memberToken(email);
+  const card = (await anon.rpc("get_member_card", { p_slug: slug, p_link_hash: hash })).data;
+  if (!card) return;
+  if (!allow(`member-login-mail:${email}`, 3, 3600)) return; // this form must not be a way to flood someone's inbox
+  const site = (await anon.rpc("get_site", { p_slug: slug })).data as PublicSite | null;
+  if (site?.status !== "active") return;
+
+  const svc = serviceClient();
+  // Two requests for a brand-new address at once: one creates the account and the other gets an error that is not always
+  // "email_exists" (a hosted GoTrue answers 500). Either way the account exists by now, so go on to the link; if it does
+  // not, generateLink fails and that is logged.
+  await svc.auth.admin.createUser({ email, email_confirm: true });
+  const link = await svc.auth.admin.generateLink({ type: "magiclink", email });
+  if (link.error || !link.data.properties) return void console.error("generateLink failed", link.error?.status, link.error?.code);
+  // An account that exists but never confirmed its email is somebody's half-finished sign-up, possibly started by a
+  // stranger who chose its password. Never turn it into a signed-in session for the real owner of this address.
+  if (!link.data.user.email_confirmed_at) return;
+  await sendMail(memberLoginMail(email, site.name, linkFor(slug, link.data.properties.hashed_token, link.data.properties.verification_type)));
+}
 
 export const publicRoutes = new Elysia({ prefix: "/public" })
   // The landing page, the registration page and the editor preview all read this.
@@ -132,7 +154,7 @@ export const publicRoutes = new Elysia({ prefix: "/public" })
       // At most 3 a day-ish per address (an hour here): this form must not be a way to flood someone's inbox.
       if (allow(`member-mail:${email}`, 3, 3600)) {
         const site = (await anon.rpc("get_site", { p_slug: params.slug })).data as PublicSite | null;
-        if (site?.status === "active") await sendMail(memberMail(email, site.name, `${siteOrigin(params.slug)}/my-qr#k=${token}`)).catch(() => {});
+        if (site?.status === "active") await sendMail(memberMail(email, site.name, `${siteOrigin(params.slug)}/my-qr#k=${token}`, `${siteOrigin(params.slug)}/my`)).catch(() => {});
       }
       return OK;
     },
@@ -160,6 +182,20 @@ export const publicRoutes = new Elysia({ prefix: "/public" })
       return card;
     },
     { params: t.Object({ slug: SlugParam }), body: Body({ token: t.String({ pattern: TOKEN_RE.source }) }) },
+  )
+
+  // A registrant asks for a link to sign in to their dashboard. The answer is the same for every address and comes back
+  // before any work is done, so neither the words nor the time say whether an address is registered. Whether it is
+  // is learned by turning the address into the private hash the registration stored (only this server can: it needs
+  // LINK_SECRET) and asking get_member_card, so no new function is open to anon and nobody else can test an address.
+  .post(
+    "/sites/:slug/member-login",
+    async ({ params, body, headers }) => {
+      limit(headers, "member-login", 5, 3600);
+      void sendMemberLink(params.slug, body.email.trim().toLowerCase()).catch(() => console.error("member sign-in link failed"));
+      return OK;
+    },
+    { params: t.Object({ slug: SlugParam }), body: Body({ email: EmailField }) },
   )
 
   .post(

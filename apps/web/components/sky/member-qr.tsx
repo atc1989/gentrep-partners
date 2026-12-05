@@ -1,10 +1,10 @@
 "use client";
 import type { MemberCard } from "@gs/api/shared";
-import { Check, CircleAlert, Copy, Download, Printer, Share2 } from "lucide-react";
+import { CircleAlert } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { api, ApiError, call, messageOf } from "@/lib/api";
-import { QrCode, type QrHandle } from "../qr";
+import { useInviteTools } from "./invite-tools";
 
 type State =
   | { kind: "loading" }
@@ -21,9 +21,6 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
  */
 export function MemberQr({ slug, name }: { slug: string; name: string }) {
   const [state, setState] = useState<State>({ kind: "loading" });
-  const [copied, setCopied] = useState(false);
-  const [note, setNote] = useState("");
-  const qr = useRef<QrHandle>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
   const load = useCallback(async () => {
@@ -73,52 +70,29 @@ export function MemberQr({ slug, name }: { slug: string; name: string }) {
     );
   }
 
+  return <Card state={state} slug={slug} name={name} heading={heading} />;
+}
+
+function Card({ state, slug, name, heading }: { state: { card: MemberCard }; slug: string; name: string; heading: RefObject<HTMLHeadingElement | null> }) {
   const { member_code: code, invited } = state.card;
-  const link = `${location.origin}/j/${code}`;
-  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-      setNote("Link copied.");
-      setTimeout(() => { setCopied(false); setNote(""); }, 2500);
-    } catch {
-      setNote("Copy is not available here. Select the link and copy it.");
-    }
-  }
-
-  async function share() {
-    try {
-      await navigator.share({ title: name, text: `Register with ${name}`, url: link });
-    } catch {
-      /* closed by the person */
-    }
-  }
-
+  const tools = useInviteTools({ slug, name, code });
   return (
     <div className="sk-status sk-qrcard">
       <h1 className="sk-h3" ref={heading} tabIndex={-1}>Your invite QR</h1>
       <p className="sk-muted sk-noprint">People who scan this register with {name} and are counted as invited by you.</p>
       <p className="sk-printonly sk-body">Scan to register with {name}</p>
-      <div className="sk-qr">
-        <QrCode ref={qr} value={link} label={`QR code that opens ${name}'s invite link`} filename={`${slug}-invite-qr.png`} size={240} />
-      </div>
+      <div className="sk-qr">{tools.qrCode(240)}</div>
       <p className="sk-ref">Ref number #{code}</p>
-      <p className="sk-linktext">{link}</p>
-      <div className="sk-actions sk-noprint">
-        <button type="button" className="sk-btn sk-btn--primary" onClick={copy}>
-          {copied ? <Check size={20} aria-hidden /> : <Copy size={20} aria-hidden />} {copied ? "Copied" : "Copy link"}
-        </button>
-        {canShare && <button type="button" className="sk-btn sk-btn--line" onClick={share}><Share2 size={20} aria-hidden /> Share</button>}
-        <button type="button" className="sk-btn sk-btn--line" onClick={() => qr.current?.download()}><Download size={20} aria-hidden /> Download PNG</button>
-        <button type="button" className="sk-btn sk-btn--line" onClick={() => window.print()}><Printer size={20} aria-hidden /> Print</button>
-      </div>
-      <p className="sk-small sk-muted sk-noprint" role="status" aria-live="polite">{note}</p>
+      <p className="sk-linktext">{tools.link}</p>
+      {tools.buttons}
+      <p className="sk-small sk-muted sk-noprint" role="status" aria-live="polite">{tools.note}</p>
       <p className="sk-body sk-noprint">
         {invited === 0 ? "No one has joined with your code yet. Share your QR and the first person will show up here."
           : invited === 1 ? "1 person joined with your code."
           : `${invited} people joined with your code.`}
+      </p>
+      <p className="sk-body sk-noprint">
+        <Link href="/my">Sign in to see your dashboard</Link>
       </p>
     </div>
   );

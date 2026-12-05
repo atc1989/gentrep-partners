@@ -15,6 +15,7 @@ export function Thanks({ name, first, email, headingRef }: { name: string; first
     <div className="sk-status" role="status">
       <h1 className="sk-h3" ref={headingRef} tabIndex={-1}>Thank you, {first}.</h1>
       <p className="sk-body sk-muted">{name} has your details. We sent your personal QR link to {email}. Check your inbox and spam folder.</p>
+      <p className="sk-body sk-muted">You can also <Link href="/my">sign in to your page</Link> any time to see your details and the people who joined with you.</p>
       <p className="sk-body sk-muted">If you have questions, use the contact details on the home page.</p>
       <Link href="/" className="sk-btn sk-btn--quiet sk-btn--block-phone" style={{ alignSelf: "flex-start" }}>Back to {name}</Link>
     </div>

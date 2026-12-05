@@ -1,6 +1,7 @@
 import { Elysia } from "elysia";
 import { env } from "./env";
 import { admin, me } from "./routes/admin";
+import { member } from "./routes/member";
 import { platform } from "./routes/platform";
 import { publicRoutes } from "./routes/public";
 
@@ -35,6 +36,7 @@ export const app = new Elysia({ normalize: false })
   .use(publicRoutes)
   .use(me)
   .use(admin)
+  .use(member)
   .use(platform);
 
 export type App = typeof app;

@@ -8,7 +8,10 @@ export const LEGAL_DRAFT = process.env.NEXT_PUBLIC_LEGAL_DRAFT !== "false";
 /** Public URL of a stored brand image. The path is validated by the database, never typed by a visitor. */
 export const imageUrl = (path: string | null | undefined) => (path ? `${SUPABASE_URL}/storage/v1/object/public/brand/${path}` : null);
 
-export const siteUrl = (slug: string, path = "") => {
+/** The platform's own address, gentrep.xyz: where a business signs up. */
+export const rootUrl = () => `${ROOT_DOMAIN.startsWith("localhost") ? "http" : "https"}://${ROOT_DOMAIN}`;
+
+export const siteUrl =(slug: string, path = "") => {
   const scheme = ROOT_DOMAIN.startsWith("localhost") ? "http" : "https";
   return `${scheme}://${slug}.${ROOT_DOMAIN}${path}`;
 };

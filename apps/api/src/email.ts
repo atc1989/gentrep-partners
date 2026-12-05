@@ -38,13 +38,20 @@ export const confirmMail = (to: string, businessName: string, link: string): Mai
 });
 
 /** Sent after every registration, including a repeat one, so the page never says whether the address was already known. */
-export const memberMail = (to: string, siteName: string, link: string): Mail => ({
+export const memberMail = (to: string, siteName: string, link: string, dashboard: string): Mail => ({
   to,
   subject: `Your invite QR for ${siteName}`,
-  text: `Hello,\n\nThanks for registering with ${siteName}. This is your personal page. It has your QR code and your invite link to share:\n\n${link}\n\nKeep this email. Anyone who has this link can open your page, so send people the invite link that is on the page, not this one. If you did not register, ignore this email.\n\n${siteName}\nSent through Gentrep`,
+  text: `Hello,\n\nThanks for registering with ${siteName}. This is your personal page. It has your QR code and your invite link to share:\n\n${link}\n\nKeep this email. Anyone who has this link can open your page, so send people the invite link that is on the page, not this one. If you did not register, ignore this email.\n\nTo see your details and the people who joined with you, sign in to your dashboard. Enter this email and we send you a link:\n\n${dashboard}\n\n${siteName}\nSent through Gentrep`,
 });
 
-export const resetMail =(to: string, link: string): Mail => ({
+/** The sign-in link for a member's dashboard. Fresh, one use, one hour: unlike the invite link, it opens personal details. */
+export const memberLoginMail = (to: string, siteName: string, link: string): Mail => ({
+  to,
+  subject: `Sign in to ${siteName}`,
+  text: `Hello,\n\nUse this link to open your dashboard with ${siteName}:\n\n${link}\n\nThe link works once and expires in 1 hour. If you did not ask for it, ignore this email: nobody can open your page without it.\n\n${siteName}\nSent through Gentrep`,
+});
+
+export const resetMail = (to: string, link: string): Mail => ({
   to,
   subject: "Reset your Gentrep password",
   text: `Hello,\n\nUse this link to choose a new password:\n\n${link}\n\nThe link works once and expires in 1 hour. If you did not ask for this, ignore this email.\n\nGentrep`,

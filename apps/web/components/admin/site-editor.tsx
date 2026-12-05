@@ -114,7 +114,7 @@ function PreviewDialog({ open, onClose, ...props }: { open: boolean; onClose: ()
 const count = (v: string | null, max: number) => `${(v ?? "").length} of ${max} characters`;
 const LIMIT = SITE_LIMITS;
 
-type TextKey = { [K in keyof SiteSettings]: SiteSettings[K] extends string | null ? K : never }[keyof SiteSettings];
+type TextKey = { [K in keyof SiteSettings]: NonNullable<SiteSettings[K]> extends string ? K : never }[keyof SiteSettings];
 const SOCIAL = [["facebook_url", "Facebook"], ["instagram_url", "Instagram"], ["tiktok_url", "TikTok"], ["youtube_url", "YouTube"]] as const;
 const SECTIONS = [
   ["show_features", "Why register", "Three short reasons to register."],
@@ -248,6 +248,13 @@ function Editor({ data, save }: { data: AdminSite; save: (settings: SiteSettings
           />
           <Check label="Ask for address (required when on)" checked={form.reg_show_address} onChange={(v) => set("reg_show_address", v)} />
           <Check label="Ask where they found you (optional when on)" checked={form.reg_show_source} onChange={(v) => set("reg_show_source", v)} />
+        </div></section>
+
+        <section className="cr-card" aria-labelledby="ed-note"><div className="cr-card__body cr-section">
+          <h2 id="ed-note">Message to members</h2>
+          <p className="cr-hint">Shown on the blue card of each member&apos;s page after they sign in. Only your members see it, never visitors. Leave both empty to show a short welcome instead.</p>
+          <TextField label="Title" hint={count(form.member_note_title ?? null, LIMIT.member_note_title)} maxLength={LIMIT.member_note_title} placeholder={`A message from ${tenant.name}`} {...text("member_note_title")} />
+          <TextArea label="Message" hint={count(form.member_note ?? null, LIMIT.member_note)} maxLength={LIMIT.member_note} {...text("member_note")} />
         </div></section>
 
         <section className="cr-card" aria-labelledby="ed-sections"><div className="cr-card__body cr-section">

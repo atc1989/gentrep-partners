@@ -10,7 +10,7 @@ One page, written before the first migration was applied (playbook: 04 - Threat 
 
 ## Actors
 - **Outsider**: no account. May flood forms, enumerate, try injection.
-- **Registrant**: gives details, has no login.
+- **Registrant** (member): gives details; may sign in with an emailed link to see and correct their own page.
 - **Tenant admin**: trusted with their own tenant. May try to read or change another tenant.
 - **Super admin**: sees all tenants. The most dangerous account.
 - **Compromised account**: a valid session in the wrong hands.
@@ -49,8 +49,18 @@ browser -> web (Next) -> API (Elysia) -> Supabase (SQL functions + RLS); browser
 | T26 | A repeat registration, or an invite email, reveals that an address is known | Every registration sends the same email and gets the same answer. The thank-you screen shows no code and no QR. A repeat keeps its first link and only fills a missing one | `register_member`; `app.test.ts` "a repeat sends the same link"; `db.test.ts` "a repeat registration keeps its first link" |
 | T27 | An invite code used to count a tenant's people or to credit someone in another tenant | Codes are random 6-digit numbers, not a counter, unique per tenant. A code from another tenant, or an unknown one, is ignored without an error. The list filter by code is the tenant's own | `app.pick_member_code`, `register_member`; `db.test.ts` "an invite code credits the inviter, only inside the same tenant" |
 | T28 | Someone calls the database directly and registers a victim's email with a link hash of their own (accepted) | They learn only that row's code and invite count. The real owner's emailed link then does not open the page until the tenant admin deletes the junk row and the owner registers again. No data is exposed | none: accepted, see Known gaps |
+| T29 | The sign-in-link form used to find who is registered | The answer is the same for every address and is sent before any work is done, so neither the words nor the time differ. Whether an address is registered is learned by hashing it with `LINK_SECRET` (only the API can) and asking `get_member_card`: no new function is open to anon and nobody else can test an address | `public.ts` `sendMemberLink`; `app.test.ts` "the sign-in link works once, and only for a registrant of that site" |
+| T30 | The same form used to flood someone's inbox | At most 3 sign-in emails per address an hour, 5 requests an hour per visitor; the link works once and expires in 1 hour | `public.ts`; `app.test.ts` "sign-in requests are limited" |
+| T31 | A member reads another member's or another site's data, or runs an admin function | No policy is added: a member reads no table. `member_home`, `update_my_details`, `delete_my_registration` find the caller's own row from the CONFIRMED email in `auth.users` (never from the request or an editable token claim). The slug only picks one of the caller's own sites; "not registered there" and "no such site" give the same answer. Admin functions still need `tenant_admins` | `app.my_registration`; `db.test.ts` "member dashboard"; `app.test.ts` "a registrant gets a sign-in link" |
+| T32 | The person who invited you learns more about you than you agreed to | They get first name and join date only, never email, mobile, city, code or surname; the privacy notice says so and the notice version was bumped | `member_home`; `db.test.ts` "invitees are first name and date only"; `app.test.ts` "people who join with a member's code" |
+| T33 | A half-made account (someone started a tenant sign-up with the victim's email and chose its password, never confirmed) is turned into a session for the real owner | The API refuses to send a sign-in link when the account's email is not confirmed | `public.ts` `sendMemberLink`; `app.test.ts` "a half-made account is never turned into a session" |
+| T34 | An erased person's email stays in the login system | After `delete_my_registration`, the API removes the sign-in account if no other registration, no site admin role and no platform role uses it | `routes/member.ts`; `app.test.ts` "a member erases their record" |
+| T35 | The permanent invite link (T24) opens personal details | It does not: it still shows only the QR and the count. Details need a fresh one-hour, one-use sign-in link | `get_member_card`; `app.test.ts` "private link" |
 
 ## Known gaps (accepted)
+- A member's session lasts until they sign out (a short access token that refreshes). There is no inactivity timeout (a paid Supabase setting). A stolen unlocked phone can open that person's page, edit it, or delete it.
+- The sign-in request does its work after answering, so a known and an unknown address take the same time; a failed send is logged, not shown.
+- Members who registered before the QR migration have no link hash and cannot ask for a sign-in link until they register again.
 - Rate limits are in memory per API instance. Fix: Redis before a second instance.
 - No breached-password check, inactivity timeout or leaked-password protection: paid Supabase plan settings. Fix: switch on with the production plan.
 - No CAPTCHA. Fix when spam shows up.

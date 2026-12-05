@@ -1,7 +1,9 @@
 // API tests: the real routes and the real SQL.
 //   bun test                 -> PGlite behind a Supabase test double (supabase/tests/fake-supabase.ts), offline.
 //   bun run test:e2e         -> the same tests against a real Supabase (local stack, or a dev project): E2E_SUPABASE_* set.
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+
+setDefaultTimeout(30_000); // a hosted project answers in hundreds of milliseconds, and some flows make many calls
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { startFake, totp } from "../../../supabase/tests/fake-supabase";
 
@@ -92,7 +94,7 @@ describe("the gate", () => {
   });
 
   test("every signed-in route needs a token, and junk tokens are 401, not 500", async () => {
-    for (const [m, p] of [["GET", "/me"], ["POST", "/me/activate"], ["GET", "/admin/site"], ["PUT", "/admin/site"], ["GET", "/admin/registrations"], ["GET", "/admin/registrations-export"], ["GET", "/admin/audit"], ["GET", "/platform/tenants"], ["GET", "/platform/reserved"]]) {
+    for (const [m, p] of [["GET", "/me"], ["POST", "/me/activate"], ["GET", "/admin/site"], ["PUT", "/admin/site"], ["GET", "/admin/registrations"], ["GET", "/admin/registrations-export"], ["GET", "/admin/audit"], ["GET", "/platform/tenants"], ["GET", "/platform/reserved"], ["GET", "/member/some-site"], ["PUT", "/member/some-site"], ["DELETE", "/member/some-site"]]) {
       expect((await api(m!, p!)).status).toBe(401);
       expect((await api(m!, p!, { token: "abc.def.ghi" })).status).toBe(401);
       expect((await api(m!, p!, { token: "not-a-jwt" })).status).toBe(401);
@@ -475,5 +477,191 @@ describe("super admin", () => {
     expect((await api("GET", `/public/sites/${t.slug}`)).data.settings.brand_color).toBe("#123456");
     const audit = (await api("GET", `/platform/audit?tenant=${id}`, { token: p.aal2 })).data.rows.map((r: any) => r.action);
     expect(audit).toEqual(expect.arrayContaining(["tenant_created", "site_edited"]));
+  });
+});
+
+describe("member dashboard", () => {
+  const register = (slug: string, email: string, extra: Record<string, unknown> = {}) =>
+    api("POST", `/public/sites/${slug}/registrations`, { body: { full_name: "Maria Santos", email, mobile: "09171234567", city: "Davao City", consent: true, ...extra } });
+  const newEmail = (label: string) => `${label}${++counter}-${Math.random().toString(36).slice(2, 7)}@example.test`;
+  const loginMail = (email: string) => outbox.findLast((m) => m.to === email && m.subject.startsWith("Sign in to"));
+  /** The link is sent after the answer, so wait for it. */
+  async function waitForLogin(email: string, before: number) {
+    for (let i = 0; i < 100; i++) {
+      const m = loginMail(email);
+      if (m && outbox.indexOf(m) >= before) return m;
+      await Bun.sleep(20);
+    }
+    return null;
+  }
+  async function signInMember(slug: string, email: string) {
+    const before = outbox.length;
+    expect((await api("POST", `/public/sites/${slug}/member-login`, { body: { email } })).status).toBe(200);
+    const mail = await waitForLogin(email, before);
+    if (!mail) throw new Error("no sign-in mail");
+    const hash = new URLSearchParams(mail.text.match(/#(token_hash=[^\s]+)/)![1]);
+    const c = client();
+    const v = await c.auth.verifyOtp({ token_hash: hash.get("token_hash")!, type: hash.get("type") as "magiclink" });
+    expect(v.error).toBeNull();
+    return { token: v.data.session!.access_token, uid: v.data.user!.id, mail, hash };
+  }
+
+  test("a registrant gets a sign-in link, signs in, and sees only their own dashboard", async () => {
+    const t = await signUpTenant("dash");
+    const email = newEmail("m");
+    expect((await register(t.slug, email, { name_prefix: "Dr." })).status).toBe(200);
+    const s = await signInMember(t.slug, email);
+    expect(s.mail.text).toContain(`http://${t.slug}.localhost:3000/auth/confirm#token_hash=`);
+    expect(s.hash.get("type")).toBe("magiclink");
+
+    const home = await api("GET", `/member/${t.slug}`, { token: s.token });
+    expect(home.status).toBe(200);
+    expect(home.data.me).toMatchObject({ email, full_name: "Maria Santos", name_prefix: "Dr." });
+    expect(home.data.invited).toBe(0);
+    expect(home.data.weekly).toHaveLength(16);
+
+    // Signed in as a member is not signed in as an admin.
+    expect((await api("GET", "/admin/registrations", { token: s.token })).status).toBe(403);
+    expect((await api("GET", "/admin/site", { token: s.token })).status).toBe(403);
+    expect((await api("GET", "/platform/tenants", { token: s.token })).status).toBe(403);
+    // And a site where they are not registered looks like a site that does not exist.
+    const other = await signUpTenant("dash-other");
+    const wrong = await api("GET", `/member/${other.slug}`, { token: s.token });
+    const none = await api("GET", "/member/no-such-site-here", { token: s.token });
+    expect(wrong.status).toBe(403);
+    expect(wrong.data).toEqual(none.data);
+  });
+
+  test("the sign-in link works once, and only for a registrant of that site", async () => {
+    const t = await signUpTenant("once");
+    const email = newEmail("o");
+    await register(t.slug, email);
+    const s = await signInMember(t.slug, email);
+    const again = await client().auth.verifyOtp({ token_hash: s.hash.get("token_hash")!, type: "magiclink" });
+    expect(again.error).not.toBeNull();
+
+    // Same answer, no mail, for: an unknown address, a registrant of another site, and a bad site.
+    const stranger = newEmail("s");
+    const elsewhere = await signUpTenant("once-else");
+    const before = outbox.length;
+    for (const [slug, who] of [[t.slug, stranger], [elsewhere.slug, email], ["no-such-site-here", email]] as const) {
+      const r = await api("POST", `/public/sites/${slug}/member-login`, { body: { email: who } });
+      expect(r.status).toBe(200);
+      expect(r.data).toEqual({ ok: true });
+    }
+    await Bun.sleep(300);
+    expect(outbox.slice(before).filter((m) => m.subject.startsWith("Sign in to"))).toEqual([]);
+  });
+
+  test("a half-made account is never turned into a session: no link for an address whose sign-up was never confirmed", async () => {
+    const t = await signUpTenant("prehijack");
+    const victim = newEmail("v");
+    // A stranger starts a tenant sign-up with the victim's address (and picks the password), but it is never confirmed.
+    expect((await api("POST", "/public/tenants", { body: { business_name: "Trap Shop", slug: `trap${++counter}x${Math.random().toString(36).slice(2, 6)}`, admin_name: "Eve Evil", email: victim, password: PASSWORD, accept_terms: true } })).status).toBe(200);
+    await register(t.slug, victim);
+    const before = outbox.length;
+    expect((await api("POST", `/public/sites/${t.slug}/member-login`, { body: { email: victim } })).status).toBe(200);
+    await Bun.sleep(400);
+    expect(outbox.slice(before).filter((m) => m.subject.startsWith("Sign in to"))).toEqual([]);
+  });
+
+  test("sign-in requests are limited per visitor and per address, and the answer never changes", async () => {
+    const t = await signUpTenant("limits");
+    const email = newEmail("l");
+    await register(t.slug, email);
+    const before = outbox.length;
+    for (let i = 0; i < 5; i++) expect((await api("POST", `/public/sites/${t.slug}/member-login`, { body: { email } })).data).toEqual({ ok: true });
+    const sent = () => outbox.slice(before).filter((m) => m.to === email && m.subject.startsWith("Sign in to")).length;
+    for (let i = 0; i < 500 && sent() < 3; i++) await Bun.sleep(20); // the links go out after the answer; a hosted project is slower
+    await Bun.sleep(500); // and a 4th, if the cap were broken, would have arrived by now
+    expect(outbox.slice(before).filter((m) => m.to === email && m.subject.startsWith("Sign in to"))).toHaveLength(3); // 3 an hour
+    const ip = "10.77.7.7";
+    const codes: number[] = [];
+    for (let i = 0; i < 6; i++) codes.push((await api("POST", `/public/sites/${t.slug}/member-login`, { ip, body: { email: newEmail("x") } })).status);
+    expect(codes).toEqual([200, 200, 200, 200, 200, 429]);
+    expect((await api("POST", `/public/sites/${t.slug}/member-login`, { body: { email: "not an email" } })).status).toBe(422);
+    expect((await api("POST", `/public/sites/${t.slug}/member-login`, { body: { email, role: "admin" } })).status).toBe(422);
+  });
+
+  test("people who join with a member's code show up on their dashboard as first name and date only", async () => {
+    const t = await signUpTenant("kids");
+    const email = newEmail("host");
+    await register(t.slug, email);
+    const s = await signInMember(t.slug, email);
+    const code = (await api("GET", `/member/${t.slug}`, { token: s.token })).data.me.member_code;
+    await register(t.slug, newEmail("kid"), { full_name: "Zara Lim Tan", ref_code: String(code), mobile: "09181112222", city: "Iloilo" });
+    await register(t.slug, newEmail("kid"), { full_name: "Ben Co", ref_code: String(code) });
+    const home = (await api("GET", `/member/${t.slug}`, { token: s.token })).data;
+    expect(home.invited).toBe(2);
+    expect(home.invitees.map((i: any) => i.first_name)).toEqual(["Ben", "Zara"]);
+    expect(home.weekly.at(-1).count).toBe(2);
+    const text = JSON.stringify(home.invitees);
+    for (const hidden of ["Tan", "Lim", "Iloilo", "0918", "+63918", "@example.test"]) expect(text).not.toContain(hidden);
+  });
+
+  test("a member edits their own details but not their email; the rules of the form apply", async () => {
+    const t = await signUpTenant("edits");
+    const email = newEmail("e");
+    await register(t.slug, email);
+    const s = await signInMember(t.slug, email);
+    const put = (body: unknown) => api("PUT", `/member/${t.slug}`, { token: s.token, body });
+    expect((await put({ full_name: "Maria Clara Santos", mobile: "0917 555 0000", city: "Cebu City", name_prefix: "Dra." })).status).toBe(200);
+    const me = (await api("GET", `/member/${t.slug}`, { token: s.token })).data.me;
+    expect(me).toMatchObject({ full_name: "Maria Clara Santos", mobile: "+639175550000", city: "Cebu City", name_prefix: "Dra.", email });
+    expect((await put({ full_name: "Maria", mobile: "12345", city: "Cebu" })).status).toBe(422);
+    expect((await put({ full_name: "Maria", mobile: "09175550000", city: "Cebu", email: "other@example.test" })).status).toBe(422); // no email field
+    expect((await put({ full_name: "Maria", mobile: "09175550000", city: "Cebu", member_code: 123456 })).status).toBe(422);
+    expect((await put({ full_name: "Maria", mobile: "09175550000", city: "Cebu", name_prefix: "King" })).status).toBe(422);
+    expect((await api("PUT", `/member/${t.slug}`, { body: { full_name: "Maria", mobile: "09175550000", city: "Cebu" } })).status).toBe(401);
+    // The tenant admin sees the change and a log line with no personal data.
+    expect((await api("GET", `/admin/registrations?q=Cebu`, { token: t.token })).data.rows).toHaveLength(1);
+    const logs = (await api("GET", "/admin/audit", { token: t.token })).data.rows.filter((r: any) => r.action === "member_edited");
+    expect(logs[0]).toMatchObject({ actor_kind: "member", detail: {} });
+  });
+
+  test("a member erases their record: it is gone, their sign-in account is removed, and a log line has no personal data", async () => {
+    const t = await signUpTenant("erase");
+    const email = newEmail("d");
+    await register(t.slug, email);
+    const s = await signInMember(t.slug, email);
+    expect((await api("DELETE", `/member/${t.slug}`, { token: s.token })).status).toBe(200);
+    expect((await api("GET", `/member/${t.slug}`, { token: s.token })).status).toBe(403);
+    expect((await api("DELETE", `/member/${t.slug}`, { token: s.token })).status).toBe(403);
+    expect((await api("GET", `/admin/registrations?q=${encodeURIComponent(email)}`, { token: t.token })).data.total).toBe(0);
+    const log = (await api("GET", "/admin/audit", { token: t.token })).data.rows.find((r: any) => r.action === "member_deleted");
+    expect(log).toMatchObject({ actor_kind: "member", detail: {} });
+    // No link for an erased person.
+    const before = outbox.length;
+    await api("POST", `/public/sites/${t.slug}/member-login`, { body: { email } });
+    await Bun.sleep(300);
+    expect(outbox.slice(before).filter((m) => m.subject.startsWith("Sign in to"))).toEqual([]);
+    // Registering again starts clean: a new account, not the old one.
+    await register(t.slug, email);
+    const again = await signInMember(t.slug, email);
+    expect(again.uid).not.toBe(s.uid);
+  });
+
+  test("an admin who is also a member keeps both, and erasing the member record keeps the admin account", async () => {
+    const t = await signUpTenant("both");
+    await register(t.slug, t.email);
+    const s = await signInMember(t.slug, t.email);
+    expect(s.uid).toBe((await api("GET", "/me", { token: t.token })).data.user_id);
+    expect((await api("GET", `/member/${t.slug}`, { token: s.token })).status).toBe(200);
+    expect((await api("GET", "/admin/site", { token: s.token })).status).toBe(200);
+    expect((await api("DELETE", `/member/${t.slug}`, { token: s.token })).status).toBe(200);
+    expect((await api("GET", "/admin/site", { token: s.token })).status).toBe(200); // still an admin
+  });
+
+  test("the note to members reaches the dashboard and never the public page", async () => {
+    const t = await signUpTenant("note");
+    const email = newEmail("n");
+    await register(t.slug, email);
+    const settings = (await api("GET", "/admin/site", { token: t.token })).data.settings;
+    expect(settings.member_note).toBeNull();
+    expect((await api("PUT", "/admin/site", { token: t.token, body: { ...settings, member_note_title: "Open house", member_note: "Saturday, 9 am." } })).status).toBe(200);
+    const s = await signInMember(t.slug, email);
+    expect((await api("GET", `/member/${t.slug}`, { token: s.token })).data.note).toEqual({ title: "Open house", text: "Saturday, 9 am." });
+    expect(JSON.stringify((await api("GET", `/public/sites/${t.slug}`)).data)).not.toContain("Open house");
+    expect((await api("PUT", "/admin/site", { token: t.token, body: { ...settings, member_note: "x".repeat(201) } })).status).toBe(422);
   });
 });

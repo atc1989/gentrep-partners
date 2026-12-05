@@ -1,17 +1,18 @@
 "use client";
 // Super-admin screens: tenants, one tenant, reserved addresses, audit log. The API checks the caller on every request.
 import { isSlug, SLUG_RE, type AuditRow } from "@gs/api/shared";
-import { ChevronLeft, ChevronRight, ExternalLink, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, ExternalLink, Search, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, call, messageOf } from "@/lib/api";
 import { ACTOR, describe } from "@/lib/audit";
-import { siteUrl } from "@/lib/config";
+import { rootUrl, siteUrl } from "@/lib/config";
 import { count, formatDate, formatDay } from "@/lib/format";
 import { useDebounced, useLoad } from "@/lib/hooks";
 import { useUrlParams } from "@/lib/url-state";
-import { Alert, Badge, Button, ConfirmDialog, Empty, LoadView, PageTitle, Pager, TextArea, TextField } from "../crm";
+import { QrCode, type QrHandle } from "../qr";
+import { Alert, Badge, Breadcrumb, Button, CellStack, ConfirmDialog, CopyButton, Empty, LoadView, PageTitle, Pager, Tabs, TextArea, TextField } from "../crm";
 import { RegistrationsView } from "./registrations";
 import { SiteEditor } from "./site-editor";
 
@@ -53,15 +54,14 @@ export function TenantsList() {
               <div className="hidden md:block cr-tablewrap">
                 <table className="cr-table">
                   <thead>
-                    <tr><th scope="col">Name</th><th scope="col">Address</th><th scope="col">Status</th><th scope="col">Registrations</th><th scope="col">Created</th></tr>
+                    <tr><th scope="col">Site</th><th scope="col">Status</th><th scope="col" className="cr-num">Registrations</th><th scope="col">Created</th></tr>
                   </thead>
                   <tbody>
                     {data.rows.map((r) => (
                       <tr key={r.id} data-click onClick={() => router.push(`/admin/tenants/${r.id}`)}>
-                        <td><Link href={`/admin/tenants/${r.id}`} style={{ fontWeight: 500 }} onClick={(e) => e.stopPropagation()}>{r.name}</Link></td>
-                        <td>{r.slug}</td>
+                        <td><Link href={`/admin/tenants/${r.id}`} className="cr-cell-link" onClick={(e) => e.stopPropagation()}><CellStack title={r.name} sub={r.slug} /></Link></td>
                         <td><StatusBadge status={r.status} /></td>
-                        <td className="tnum">{count(r.registrations)}</td>
+                        <td className="tnum cr-num">{count(r.registrations)}</td>
                         <td className="tnum cr-muted">{formatDay(r.created_at)}</td>
                       </tr>
                     ))}
@@ -72,11 +72,11 @@ export function TenantsList() {
                 {data.rows.map((r) => (
                   <Link key={r.id} href={`/admin/tenants/${r.id}`} className="cr-rowcard" style={cardLink}>
                     <span className="cr-rowcard__top"><strong>{r.name}</strong><StatusBadge status={r.status} /></span>
-                    <dl>
-                      <dt>Address</dt><dd>{r.slug}</dd>
-                      <dt>Registrations</dt><dd className="tnum">{count(r.registrations)}</dd>
-                      <dt>Created</dt><dd className="tnum">{formatDay(r.created_at)}</dd>
-                    </dl>
+                    <span className="cr-rowcard__kv">
+                      <span className="cr-rowcard__k">Address</span><span className="cr-rowcard__v">{r.slug}</span>
+                      <span className="cr-rowcard__k">Registrations</span><span className="cr-rowcard__v tnum">{count(r.registrations)}</span>
+                      <span className="cr-rowcard__k">Created</span><span className="cr-rowcard__v tnum">{formatDay(r.created_at)}</span>
+                    </span>
                   </Link>
                 ))}
               </div>
@@ -126,15 +126,7 @@ export function TenantDetailView({ id }: { id: string }) {
   }
   const patch = (body: { slug?: string; name?: string; status?: "active" | "suspended" }) => run(() => call(api.platform.tenants({ id }).patch(body)));
 
-  const go = (t: string) => url.set({ tab: t === "overview" ? null : t, q: null, page: null });
-  const onKey = (e: KeyboardEvent, i: number) => {
-    const next = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : null;
-    if (next === null) return;
-    e.preventDefault();
-    const t = TABS[(next + TABS.length) % TABS.length].id;
-    go(t);
-    document.getElementById(`tab-${t}`)?.focus();
-  };
+  const go = (t: (typeof TABS)[number]["id"]) => url.set({ tab: t === "overview" ? null : t, q: null, page: null });
 
   return (
     <LoadView state={state}>
@@ -144,7 +136,7 @@ export function TenantDetailView({ id }: { id: string }) {
         return (
           <div className="cr-section" style={{ gap: 16 }}>
             <PageTitle>{d.name}</PageTitle>
-            <Link href="/admin" style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, width: "fit-content" }}><ChevronLeft size={14} aria-hidden /> Tenants</Link>
+            <Breadcrumb parent={{ href: "/admin", label: "Tenants" }} current={d.name} />
             <div className="cr-page__head" style={{ justifyContent: "flex-start", gap: "8px 12px" }}>
               <h1>{d.name}</h1>
               <StatusBadge status={d.status} />
@@ -153,15 +145,7 @@ export function TenantDetailView({ id }: { id: string }) {
               </a>
             </div>
 
-            <div role="tablist" aria-label="Site sections" style={{ display: "flex", gap: 4, overflowX: "auto", borderBottom: "1px solid var(--border)" }}>
-              {TABS.map((t, i) => (
-                <button key={t.id} type="button" role="tab" id={`tab-${t.id}`} aria-selected={tab === t.id} aria-controls="tabpanel" tabIndex={tab === t.id ? 0 : -1}
-                  onClick={() => go(t.id)} onKeyDown={(e) => onKey(e, i)}
-                  style={{ flex: "none", minHeight: 44, padding: "0 14px", background: "none", border: 0, borderBottom: `2px solid ${tab === t.id ? "var(--brand-ink)" : "transparent"}`, marginBottom: -1, color: tab === t.id ? "var(--foreground)" : "var(--muted-fg)", font: "inherit", fontWeight: tab === t.id ? 500 : 400, cursor: "pointer" }}>
-                  {t.label}
-                </button>
-              ))}
-            </div>
+            <Tabs label="Site sections" tabs={TABS} value={tab} onChange={go} />
 
             <div role="tabpanel" id="tabpanel" aria-labelledby={`tab-${tab}`}>
               {tab === "overview" && (
@@ -296,6 +280,24 @@ export function ReservedList() {
         <p>Anyone can then take {removing} as an address.</p>
       </ConfirmDialog>
     </div>
+  );
+}
+
+// ---- QR of the main page ----------------------------------------------------------------------
+
+/** A QR for gentrep.xyz itself, the page where a business signs up. Drawn in the browser, nothing is stored. */
+export function MainQr() {
+  const qr = useRef<QrHandle>(null);
+  const link = rootUrl();
+  return (
+    <div className="cr-card"><div className="cr-card__body cr-section" style={{ gap: 16, alignItems: "flex-start" }}>
+      <QrCode ref={qr} value={link} label={`QR code that opens ${link}`} filename="gentrep-main-qr.png" size={240} />
+      <p>{link}</p>
+      <div className="cr-toolbar">
+        <CopyButton value={link} />
+        <Button variant="primary" onClick={() => qr.current?.download()}><Download size={16} aria-hidden /> Download PNG</Button>
+      </div>
+    </div></div>
   );
 }
 

@@ -1,28 +1,29 @@
 "use client";
 import type { Me } from "@gs/api/shared";
-import { Activity, Building2, ListChecks, LogOut, Settings, Users, type LucideIcon } from "lucide-react";
+import { Activity, Building2, ListChecks, LogOut, QrCode as QrIcon, Settings, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useState, type ReactNode } from "react";
 import { api, call, messageOf } from "@/lib/api";
 import { getSupabase } from "@/lib/supabase";
-import { Alert, Button } from "../crm";
+import { Alert, Button, Skeleton, SkeletonRows } from "../crm";
 
 export type Area = { kind: "platform" } | { kind: "tenant"; slug: string };
 
-const MeContext = createContext<{ me: Me; area: Area; signOut: () => Promise<void> } | null>(null);
+const MeContext = createContext<{ me: Me; email: string; area: Area; signOut: () => Promise<void> } | null>(null);
 export const useAdmin = () => {
   const ctx = useContext(MeContext);
   if (!ctx) throw new Error("useAdmin outside AdminApp");
   return ctx;
 };
 
-type Phase = { name: "loading" } | { name: "ready"; me: Me } | { name: "blocked"; title: string; body: string } | { name: "error"; message: string };
+type Phase = { name: "loading" } | { name: "ready"; me: Me; email: string } | { name: "blocked"; title: string; body: string } | { name: "error"; message: string };
 
 const NAV: Record<Area["kind"], { href: string; label: string; icon: LucideIcon; exact?: boolean }[]> = {
   platform: [
     { href: "/admin", label: "Tenants", icon: Building2, exact: true },
     { href: "/admin/reserved", label: "Reserved", icon: ListChecks },
+    { href: "/admin/qr", label: "Main QR", icon: QrIcon },
     { href: "/admin/audit", label: "Audit log", icon: Activity },
     { href: "/admin/account", label: "Account", icon: Settings },
   ],
@@ -32,6 +33,23 @@ const NAV: Record<Area["kind"], { href: string; label: string; icon: LucideIcon;
     { href: "/admin/account", label: "Account", icon: Settings },
   ],
 };
+
+/** The avatar at the end of the topbar. Shows who is signed in (which account!), then Account and, last, Sign out. */
+function AccountMenu({ email, role, onSignOut }: { email: string; role: string; onSignOut: () => void }) {
+  const id = useId();
+  const close = (e: { currentTarget: HTMLElement }) => e.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover();
+  return (
+    <>
+      <button type="button" className="cr-avatar" popoverTarget={id} aria-label={`Account menu, ${email}`} aria-haspopup="true">{(email[0] ?? "?").toUpperCase()}</button>
+      <div id={id} popover="auto" className="cr-menu">
+        <p className="cr-menu__who"><strong>{email}</strong><span>{role}</span></p>
+        <hr />
+        <Link href="/admin/account" className="cr-menu__item" onClick={close}><Settings size={16} strokeWidth={1.5} aria-hidden /> Account</Link>
+        <button type="button" className="cr-menu__item" onClick={onSignOut}><LogOut size={16} strokeWidth={1.5} aria-hidden /> Sign out</button>
+      </div>
+    </>
+  );
+}
 
 /**
  * The sign-in gate for the admin screens. A convenience only: it sends the wrong person to the right screen.
@@ -70,14 +88,16 @@ export function AdminApp({ area, children }: { area: Area; children: ReactNode }
       } else {
         if (!me.tenant && me.pending) return router.replace("/auth/confirm");
         if (!me.tenant || me.tenant.slug !== area.slug) {
-          await sb.auth.signOut();
+          // A registrant who signed in to their own page is not an admin: send them to the admin sign-in but keep their
+          // session, so opening /admin by mistake does not sign them out of /my.
+          if (me.tenant) await sb.auth.signOut();
           return router.replace("/admin/login?reason=wrong_site");
         }
         if (me.tenant.status === "suspended") {
           return setPhase({ name: "blocked", title: "This site is suspended", body: "Contact the platform team to open it again. Nothing has been deleted." });
         }
       }
-      setPhase({ name: "ready", me });
+      setPhase({ name: "ready", me, email: data.session.user.email ?? "" });
     })();
     return () => {
       cancelled = true;
@@ -85,7 +105,16 @@ export function AdminApp({ area, children }: { area: Area; children: ReactNode }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (phase.name === "loading") return <div className="cr-auth"><p className="cr-muted" role="status">Loading…</p></div>;
+  // The frame appears at once and the page fills in: a skeleton, never a "Loading…" screen.
+  if (phase.name === "loading") {
+    return (
+      <div className="cr-shell" aria-busy>
+        <header className="cr-top"><Skeleton className="cr-skel--title" /><Skeleton className="cr-skel--avatar" /></header>
+        <nav className="cr-side" aria-hidden>{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="cr-skel--nav" />)}</nav>
+        <main className="cr-main"><SkeletonRows rows={3} /></main>
+      </div>
+    );
+  }
   if (phase.name === "error") {
     return (
       <div className="cr-auth">
@@ -110,11 +139,11 @@ export function AdminApp({ area, children }: { area: Area; children: ReactNode }
   const active = (n: (typeof nav)[number]) => (n.exact ? pathname === n.href : pathname === n.href || pathname.startsWith(`${n.href}/`));
   const contextName = area.kind === "platform" ? "Platform" : phase.me.tenant?.name ?? "";
   return (
-    <MeContext.Provider value={{ me: phase.me, area, signOut }}>
+    <MeContext.Provider value={{ me: phase.me, email: phase.email, area, signOut }}>
       <div className="cr-shell">
         <header className="cr-top">
           <span className="cr-top__title">Gentrep <span className="cr-muted" style={{ fontWeight: 400 }}>· {contextName}</span></span>
-          <Button variant="ghost" onClick={signOut} aria-label="Sign out"><LogOut size={16} aria-hidden /> <span className="hidden sm:inline">Sign out</span></Button>
+          <AccountMenu email={phase.email} role={area.kind === "platform" ? "Super admin" : "Site admin"} onSignOut={signOut} />
         </header>
         <nav className="cr-side" aria-label="Main">
           {nav.map((n) => (

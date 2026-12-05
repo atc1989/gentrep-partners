@@ -58,7 +58,7 @@ export function ForgotForm({ slug }: { slug?: string }) {
 
 type Phase =
   | { name: "working" }
-  | { name: "bad_link" }
+  | { name: "bad_link"; member?: boolean }
   | { name: "recovery" }
   | { name: "activate"; pending: { slug: string; name: string }; message?: string }
   | { name: "error"; message: string };
@@ -96,8 +96,9 @@ export function ConfirmFlow() {
       if (tokenHash && type) {
         history.replaceState(null, "", location.pathname);
         const { error } = await sb.auth.verifyOtp({ token_hash: tokenHash, type: type as "signup" | "recovery" | "magiclink" | "email" });
-        if (error) return setPhase({ name: "bad_link" });
+        if (error) return setPhase({ name: "bad_link", member: type === "magiclink" });
         if (type === "recovery") return setPhase({ name: "recovery" });
+        if (type === "magiclink") return router.replace("/my"); // a registrant's sign-in link: straight to their page
         return openSite();
       }
       // No token: a signed-in person with a site still waiting (for example after a taken address) comes back here.
@@ -116,7 +117,7 @@ export function ConfirmFlow() {
     return (
       <Card title="This link has expired">
         <p>The link was already used or is older than 1 hour. Links work once.</p>
-        <Link href="/forgot" className="sk-btn sk-btn--primary sk-btn--block-phone" style={{ alignSelf: "flex-start" }}>Get a new link</Link>
+        <Link href={phase.member ? "/my" : "/forgot"} className="sk-btn sk-btn--primary sk-btn--block-phone" style={{ alignSelf: "flex-start" }}>Get a new link</Link>
       </Card>
     );
   if (phase.name === "error") return <Card title="Something went wrong"><SkAlert tone="error">{phase.message}</SkAlert><button type="button" className="sk-btn sk-btn--quiet" style={{ alignSelf: "flex-start" }} onClick={() => location.reload()}>Try again</button></Card>;

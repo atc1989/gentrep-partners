@@ -137,6 +137,7 @@ export function TenantPrivacyDoc({ name, contactEmail, reg }: { name: string; co
         ...(extras.length ? [[extras.join(", "), "Details " + name + " asks for on the registration form"]] : []),
         ["An invite code of your own, and the code of the person who invited you, if you came through their invite link", "To count who invited whom, and to show each person how many joined with their code"],
         ["A private link to your invite QR page. We keep only a one-way hash of it", "So only you can open your page"],
+        ["Your email address, when you ask to sign in to your page. We send a one-time link, and a sign-in session is kept in your browser until you sign out", "So only you can see and correct your own details, and see the people who joined with your code"],
         ["The time you registered and which version of this notice you saw", "To show your consent"],
         ["IP address and browser, kept in server logs", "To keep the service secure"],
       ]} />
@@ -144,6 +145,8 @@ export function TenantPrivacyDoc({ name, contactEmail, reg }: { name: string; co
       <h2>Why and our legal basis</h2>
       <p>To manage your registration with {name}. The basis is your consent, which you give by ticking the box on the registration page. You can withdraw it at any time by asking {name} to remove your details.</p>
       <p>We do not sell your data. We do not use it for a new purpose without telling you first.</p>
+      <h2>What the person who invited you can see</h2>
+      <p>If you registered through someone&apos;s invite link, that person can see your first name and the date you joined, and how many people joined with their code. They cannot see your email, mobile number, city or anything else you gave.</p>
       <h2>Who receives it</h2>
       <p>{name} and the people who work for it. The service providers that store it or send it for us: Supabase (database), Vercel (hosting), Resend (the email with your private link). They act on our instructions, and some are outside the Philippines. {name} remains responsible for your data wherever it is processed.</p>
       <h2>How long it is kept</h2>
@@ -153,9 +156,10 @@ export function TenantPrivacyDoc({ name, contactEmail, reg }: { name: string; co
       <h2>Your rights</h2>
       <p>You have the right to:</p>
       <ul>{RIGHTS.map((r) => <li key={r}>{r}</li>)}</ul>
-      <p>To use a right, contact {name} at {contact}.</p>
+      <p>To use a right, contact {name} at {contact}. You can also sign in to your own page (the link is on the registration thank-you email, or go to /my on this site) to see your details, correct them, take a copy, or delete your registration yourself.</p>
       <h2>Cookies</h2>
       <p>This site sets one cookie, and only if you open someone&apos;s invite link or scan their invite QR. It is called gs_ref, it holds that person&apos;s six-digit invite code, it lasts 30 days, and it belongs to this site only. It is needed only to credit the person who invited you when you register. It is not used for tracking or advertising. Registering does not require it.</p>
+      <p>If you sign in to your page, your browser also keeps a sign-in session for this site only, until you sign out. It is not used for tracking or advertising.</p>
       <h2>Children</h2>
       <p>This site is not for people under 18.</p>
     </article>

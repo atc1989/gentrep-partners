@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "../styles/sky.css";
+@import "../styles/sky-dashboard.css";
 @import "../styles/crm.css";
 
 /* Tailwind's preflight resets headings and lists; the two design systems style their own. */

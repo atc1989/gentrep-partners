@@ -6,6 +6,7 @@
   --border: #dadada; --control: #8a8a8a;
   --brand: #0068d0; --brand-hover: #0054a8; --brand-ink: var(--brand);
   --sky: #6cc4ff; --band-ink: #1f1f1f;
+  --tint: #e3f0ff; --chart-1: #0068d0; --chart-2: #58adff; /* dashboard: pale fill, series 1 (= brand), series 2 (always dashed or outlined) */
   --up: #126b33; --warn: #8f4a06; --down: #b91c1c;
   --ring: #1f1f1f; --ring-on-fill: #ffffff;
   --radius-pill: 999px; --radius-panel: 24px; --radius-field: 12px; --radius-small: 8px;
@@ -51,7 +52,7 @@
 .sk-text { max-width: 640px; }
 
 /* layout */
-.sk-wrap { width: 100%; max-width: calc(1248px + 2 * var(--inset)); margin-inline: auto; padding-inline: var(--inset); }
+.sk-wrap { width: 100%; padding-inline: var(--inset); }
 .sk-band { margin-top: var(--band-gap); }
 .sk-main { padding-bottom: 16px; }
 .sk-grid3 { display: grid; gap: var(--grid-gap); grid-template-columns: 1fr; }
@@ -146,7 +147,6 @@
 /* footer card */
 .sk-footer { background: var(--band-ink); color: #fff; border-radius: var(--radius-panel); padding: 32px 24px; margin: var(--band-gap) var(--inset) 16px; }
 @media (min-width: 768px) { .sk-footer { padding: 48px; } }
-@media (min-width: 1200px) { .sk-footer { max-width: 1248px; margin-inline: auto; } }
 .sk-footer__top { display: grid; gap: 32px; }
 @media (min-width: 768px) { .sk-footer__top { grid-template-columns: 1.4fr 1fr 1fr; } }
 .sk-footer h2 { font-size: 14px; font-weight: 500; color: #c9c9c9; margin-bottom: 8px; }

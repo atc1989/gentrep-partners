@@ -41,6 +41,8 @@ export const SiteBody = Body({
   reg_categories: t.Array(Text(SITE_LIMITS.reg_category, 1), { maxItems: SITE_LIMITS.reg_categories }),
   reg_show_address: t.Boolean(),
   reg_show_source: t.Boolean(),
+  member_note_title: Maybe(Text(SITE_LIMITS.member_note_title)),
+  member_note: Maybe(Text(SITE_LIMITS.member_note)),
 });
 
 /** What the registration form may send besides the four old fields. All optional; null and absent mean the same. */
@@ -54,3 +56,14 @@ export const MemberFields = {
 
 export const Password = t.String({ minLength: PASSWORD_MIN, maxLength: PASSWORD_MAX });
 export const EmailField = t.String({ maxLength: 254, pattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$" });
+
+/** A member edits their own record. No email (it is how they sign in) and nothing else a client could name. */
+export const MemberEdit = Body({
+  full_name: Text(100, 2),
+  mobile: Text(30, 5),
+  city: Text(80, 2),
+  name_prefix: MemberFields.name_prefix,
+  category: MemberFields.category,
+  address: MemberFields.address,
+  source: MemberFields.source,
+});

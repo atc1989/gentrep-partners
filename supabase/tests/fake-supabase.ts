@@ -207,6 +207,10 @@ export async function startFake(opts: { port?: number } = {}) {
         return json(userJson(u));
       }
       const m = path.match(/^\/auth\/v1\/admin\/users\/([0-9a-f-]{36})$/);
+      if (m && method === "GET") {
+        const u = await userRow(m[1]);
+        return u ? json(userJson(u)) : goTrueError(404, "user_not_found", "User not found"); // supabase-js looks a user up before deleting it
+      }
       if (m && method === "PUT") {
         const { app_metadata, password, email_confirm } = body as any;
         if (app_metadata) await db.query(`update auth.users set raw_app_meta_data = coalesce(raw_app_meta_data, '{}') || $2::jsonb where id = $1`, [m[1], JSON.stringify(app_metadata)]);

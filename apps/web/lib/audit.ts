@@ -6,6 +6,8 @@ export function describe(row: Pick<AuditRow, "action" | "detail">): string {
   switch (row.action) {
     case "tenant_created": return "Site created";
     case "registration_deleted": return "A registration was deleted";
+    case "member_edited": return "A member corrected their own details";
+    case "member_deleted": return "A member deleted their own registration";
     case "registrations_exported": return `Registrations exported (${d.rows ?? 0} rows)`;
     case "support_granted": return `Platform support opened the registrations for 1 hour. Reason: ${d.reason ?? "none given"}`;
     case "support_view": return "Platform support viewed the registrations";
@@ -20,4 +22,4 @@ export function describe(row: Pick<AuditRow, "action" | "detail">): string {
   }
 }
 
-export const ACTOR: Record<AuditRow["actor_kind"], string> = { tenant_admin: "Site admin", platform_admin: "Platform team", system: "System" };
+export const ACTOR: Record<AuditRow["actor_kind"], string> = { tenant_admin: "Site admin", platform_admin: "Platform team", system: "System", member: "Member" };

@@ -654,3 +654,183 @@ describe("registration fields, member codes, invites and the member card", () =>
     expect((await rpc(b.claims, "list_registrations", [a.id, null, 1, host.member_code])).code).toBe("42501");
   });
 });
+
+describe("member dashboard (a registrant who signed in)", () => {
+  /** A signed-in account whose confirmed email is the one a person registered with. */
+  async function member(slug: string, email: string, extra: Record<string, unknown> = {}, confirmed = true) {
+    await register(slug, email, undefined, extra);
+    const [u] = await root(`insert into auth.users (email, email_confirmed_at) values ($1, $2) on conflict (email) do update set email = excluded.email returning id`, [email, confirmed ? new Date().toISOString() : null]);
+    return { claims: { sub: u.id } as Claims, id: u.id as string };
+  }
+  const home = async (claims: Claims | null, slug: string) => rpc(claims, "member_home", [slug]);
+
+  test("a member sees their own details, code, invite count and 16 weeks; nothing else", async () => {
+    const t = await mkTenant();
+    const m = await member(t.slug, "me@example.test", { name_prefix: "Dr." });
+    const mine = await codeOf(t.id, "me@example.test");
+    await register(t.slug, "a@example.test", undefined, { ref_code: mine.member_code });
+    await register(t.slug, "b@example.test", undefined, { ref_code: mine.member_code });
+    const v = (await home(m.claims, t.slug)).rows[0].v;
+    expect(v.me).toMatchObject({ full_name: "Maria Santos", email: "me@example.test", member_code: mine.member_code, name_prefix: "Dr." });
+    expect(v.invited).toBe(2);
+    expect(v.weekly).toHaveLength(16);
+    expect(v.weekly.reduce((n: number, w: any) => n + w.count, 0)).toBe(2);
+    expect(v.weekly.at(-1).count).toBe(2); // both joined this week
+    expect(v.note).toBeNull();
+  });
+
+  test("invitees are first name and date only, in name order, and only the member's own", async () => {
+    const t = await mkTenant();
+    const m = await member(t.slug, "host@example.test");
+    const mine = await codeOf(t.id, "host@example.test");
+    await register(t.slug, "z@example.test", "+639171230001", { ref_code: mine.member_code });
+    await root(`update public.registrations set full_name = 'Zed Reyes Cruz' where email = 'z@example.test'`);
+    await register(t.slug, "a@example.test", "+639171230002", { ref_code: mine.member_code });
+    await register(t.slug, "stranger@example.test");
+    const v = (await home(m.claims, t.slug)).rows[0].v;
+    expect(v.invitees.map((i: any) => i.first_name)).toEqual(["Maria", "Zed"]);
+    expect(Object.keys(v.invitees[0]).sort()).toEqual(["first_name", "joined_at"]);
+    const text = JSON.stringify(v.invitees);
+    for (const secret of ["a@example.test", "z@example.test", "+63917123", "Davao", "Santos", "Cruz", "stranger"]) expect(text).not.toContain(secret);
+  });
+
+  test("the match is the confirmed email on that tenant: unconfirmed, other tenant, other person, anon and unknown site get nothing", async () => {
+    const a = await mkTenant();
+    const b = await mkTenant();
+    const m = await member(a.slug, "x@example.test");
+    expect((await home(m.claims, b.slug)).code).toBe("42501"); // registered on A, not on B
+    expect((await home(m.claims, "no-such-site")).code).toBe("42501");
+    expect((await home(m.claims, b.slug)).message).toBe((await home(m.claims, "no-such-site")).message); // same answer
+    expect((await home(null, a.slug)).code).toBe("42501");
+    expect((await rpc(null, "member_home", [a.slug], "anon")).code).toBe("42501");
+    const outsider = await mkUser();
+    expect((await home({ sub: outsider }, a.slug)).code).toBe("42501");
+    const unconfirmed = await member(a.slug, "u@example.test", {}, false);
+    expect((await home(unconfirmed.claims, a.slug)).code).toBe("42501");
+    await root(`update public.tenants set status = 'suspended' where id = $1`, [a.id]);
+    expect((await home(m.claims, a.slug)).code).toBe("42501");
+  });
+
+  test("one email on two tenants: each address shows only its own record", async () => {
+    const a = await mkTenant();
+    const b = await mkTenant();
+    const m = await member(a.slug, "both@example.test");
+    await register(b.slug, "both@example.test", undefined, { city: "Cebu City" });
+    await root(`update public.registrations set city = 'Cebu City' where tenant_id = $1 and email = 'both@example.test'`, [b.id]);
+    const onA = (await home(m.claims, a.slug)).rows[0].v.me;
+    const onB = (await home(m.claims, b.slug)).rows[0].v.me;
+    expect(onA.city).toBe("Davao City");
+    expect(onB.city).toBe("Cebu City");
+  });
+
+  test("a member reads no table and runs no admin function", async () => {
+    const t = await mkTenant();
+    const m = await member(t.slug, "plain@example.test");
+    await register(t.slug, "other@example.test");
+    expect((await run("authenticated", m.claims, `select id from public.registrations`)).rows).toEqual([]);
+    expect((await run("authenticated", m.claims, `select tenant_id from public.site_settings`)).rows).toEqual([]);
+    expect((await rpc(m.claims, "list_registrations")).code).toBe("42501");
+    expect((await rpc(m.claims, "export_registrations")).code).toBe("42501");
+    expect((await rpc(m.claims, "save_site", [null, { member_note: "x" }])).code).toBe("42501");
+  });
+
+  test("the tenant's note is private: it reaches members, not get_site, and the editor can set it", async () => {
+    const t = await mkTenant();
+    const m = await member(t.slug, "n@example.test");
+    expect((await rpc(t.claims, "save_site", [null, { member_note_title: " Open house ", member_note: "Saturday, 9 am." }])).code).toBeUndefined();
+    expect((await home(m.claims, t.slug)).rows[0].v.note).toEqual({ title: "Open house", text: "Saturday, 9 am." });
+    const site = (await rpc(null, "get_site", [t.slug], "anon")).rows[0].v;
+    expect(JSON.stringify(site)).not.toContain("Open house");
+    expect(JSON.stringify(site)).not.toContain("member_note");
+    expect((await rpc(t.claims, "get_admin_site")).rows[0].v.settings.member_note).toBe("Saturday, 9 am.");
+    expect((await rpc(t.claims, "save_site", [null, { member_note: "x".repeat(201) }])).code).toBe("23514");
+    expect((await rpc(t.claims, "save_site", [null, { member_note_title: "x".repeat(61) }])).code).toBe("23514");
+    expect((await rpc(t.claims, "save_site", [null, {}])).code).toBeUndefined();
+    expect((await home(m.claims, t.slug)).rows[0].v.note).toBeNull(); // a whole-form save clears what it leaves out
+  });
+
+  test("editing: own record only, the email cannot change, the tenant's rules apply, and it is logged without personal data", async () => {
+    const t = await mkTenant();
+    const m = await member(t.slug, "edit@example.test");
+    await register(t.slug, "keep@example.test");
+    const edit = (body: Record<string, unknown> | null) => rpc(m.claims, "update_my_details", [t.slug, body]);
+    expect((await edit({ full_name: "Maria Clara Santos", mobile: "+639175550000", city: "Cebu City", name_prefix: "Dra.", email: "hacker@example.test" })).code).toBeUndefined();
+    const [row] = await root(`select full_name, email, mobile, city, name_prefix from public.registrations where tenant_id = $1 and email = 'edit@example.test'`, [t.id]);
+    expect(row).toEqual({ full_name: "Maria Clara Santos", email: "edit@example.test", mobile: "+639175550000", city: "Cebu City", name_prefix: "Dra." });
+    expect((await root(`select city from public.registrations where email = 'keep@example.test'`))[0].city).toBe("Davao City");
+    expect((await edit({ full_name: "M", mobile: "+639175550000", city: "Cebu" })).code).toBe("23514");
+    expect((await edit({ full_name: "Maria", mobile: "0917", city: "Cebu" })).code).toBe("23514");
+    expect((await edit({ full_name: "Maria", mobile: "+639175550000", city: "Cebu", name_prefix: "King" })).code).toBe("23514");
+    expect((await edit(null)).message).toContain("missing");
+
+    await rpc(t.claims, "save_site", [null, { reg_categories: ["Cardiology"], reg_show_address: true }]);
+    expect((await edit({ full_name: "Maria", mobile: "+639175550000", city: "Cebu", category: "Plumbing", address: "1 Road" })).message).toContain("listed");
+    expect((await edit({ full_name: "Maria", mobile: "+639175550000", city: "Cebu", category: "Cardiology" })).message).toContain("address");
+    expect((await edit({ full_name: "Maria", mobile: "+639175550000", city: "Cebu", category: "Cardiology", address: " 1 Road ", source: "ignored" })).code).toBeUndefined();
+    expect(await root(`select category, address, source from public.registrations where email = 'edit@example.test'`)).toEqual([{ category: "Cardiology", address: "1 Road", source: null }]);
+
+    const logs = await root(`select actor_kind, action, detail from public.audit_log where tenant_id = $1 and action = 'member_edited'`, [t.id]);
+    expect(logs.length).toBeGreaterThan(0);
+    expect(logs.every((l) => l.actor_kind === "member" && JSON.stringify(l.detail) === "{}")).toBe(true);
+    expect((await rpc({ sub: await mkUser() }, "update_my_details", [t.slug, { full_name: "Maria", mobile: "+639175550000", city: "Cebu" }])).code).toBe("42501");
+  });
+
+  test("erasing: the record goes, the people they invited stay, a log row has no personal data, and the account is flagged unused", async () => {
+    const t = await mkTenant();
+    const m = await member(t.slug, "bye@example.test");
+    const mine = await codeOf(t.id, "bye@example.test");
+    await register(t.slug, "kept@example.test", undefined, { ref_code: mine.member_code });
+    await register(t.slug, "other@example.test");
+    const res = await rpc(m.claims, "delete_my_registration", [t.slug]);
+    expect(res.rows[0].v).toEqual({ remove_account: true });
+    expect(await root(`select email, referred_by from public.registrations where tenant_id = $1 order by email`, [t.id])).toEqual([
+      { email: "kept@example.test", referred_by: null }, { email: "other@example.test", referred_by: null }]);
+    const [log] = await root(`select actor_kind, detail from public.audit_log where tenant_id = $1 and action = 'member_deleted'`, [t.id]);
+    expect(log).toEqual({ actor_kind: "member", detail: {} });
+    expect((await home(m.claims, t.slug)).code).toBe("42501");
+    expect((await rpc(m.claims, "delete_my_registration", [t.slug])).code).toBe("42501"); // nothing left to erase
+  });
+
+  test("erasing keeps the account when it is still in use: another registration, or a site admin", async () => {
+    const a = await mkTenant();
+    const b = await mkTenant();
+    const two = await member(a.slug, "two@example.test");
+    await register(b.slug, "two@example.test");
+    expect((await rpc(two.claims, "delete_my_registration", [a.slug])).rows[0].v).toEqual({ remove_account: false });
+
+    // The site's own admin registered on their own site (as admins do to try it): same account, two roles.
+    const [{ email }] = await root(`select email from auth.users where id = $1`, [a.user]);
+    await register(a.slug, email);
+    expect((await rpc(a.claims, "delete_my_registration", [a.slug])).rows[0].v).toEqual({ remove_account: false });
+    expect(await root(`select 1 from public.tenant_admins where user_id = $1`, [a.user])).toHaveLength(1);
+  });
+
+  test("a site admin who is also a member gets both: the admin view is unchanged", async () => {
+    const t = await mkTenant();
+    const [{ email }] = await root(`select email from auth.users where id = $1`, [t.user]);
+    await register(t.slug, email);
+    expect((await home(t.claims, t.slug)).rows[0].v.me.email).toBe(email);
+    expect((await rpc(t.claims, "list_registrations")).rows[0].v.total).toBe(1);
+  });
+
+  test("the new functions are for signed-in callers only, and the helpers stay internal", async () => {
+    const rows = await root(`
+      select p.proname, has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as authed
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in ('public', 'app') and p.proname in ('member_home', 'update_my_details', 'delete_my_registration', 'my_registration', 'week_of') order by 1`);
+    expect(rows).toEqual([
+      { proname: "delete_my_registration", anon: false, authed: true },
+      { proname: "member_home", anon: false, authed: true },
+      { proname: "my_registration", anon: false, authed: false },
+      { proname: "update_my_details", anon: false, authed: true },
+      { proname: "week_of", anon: false, authed: false },
+    ]);
+  });
+
+  test("weeks run Monday to Sunday in company time (UTC+8)", async () => {
+    // Sunday 2026-11-29 17:00 UTC is Monday 2026-11-30 01:00 in UTC+8: the next week.
+    const week = async (iso: string) => String((await root(`select app.week_of('${iso}'::timestamptz)::text as w`))[0].w);
+    expect(await week("2026-11-29T17:00:00Z")).toBe("2026-11-30");
+    expect(await week("2026-11-29T15:59:00Z")).toBe("2026-11-23");
+  });
+});

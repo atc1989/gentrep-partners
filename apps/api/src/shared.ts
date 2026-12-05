@@ -1,6 +1,6 @@
 // Pure helpers used by both the API and the web app. No env, no I/O, no framework imports.
 
-export const NOTICE_VERSION = "2026-11-26b-draft"; // bumped: the form now asks for more, and the notice says why
+export const NOTICE_VERSION = "2026-11-28-draft"; // bumped: members can sign in, and the person who invited you sees your first name
 export const PASSWORD_MIN = 15; // playbook: 02 - Auth and Roles (password is the only proof for tenant admins)
 export const PASSWORD_MAX = 200;
 
@@ -89,9 +89,14 @@ export type SiteSettings = {
   reg_categories: string[];
   reg_show_address: boolean;
   reg_show_source: boolean;
+  // A note to members (the blue card on their dashboard). Private: only the site admin and members get it, never get_site.
+  member_note_title: string | null;
+  member_note: string | null;
 };
 
-export type PublicSite = { status: "active"; slug: string; name: string; settings: SiteSettings } | { status: "suspended" };
+/** What a visitor gets: the settings without the private note to members. */
+export type PublicSettings = Omit<SiteSettings, "member_note_title" | "member_note">;
+export type PublicSite = { status: "active"; slug: string; name: string; settings: PublicSettings } | { status: "suspended" };
 
 export const SITE_LIMITS = {
   hero_headline: 80,
@@ -105,6 +110,8 @@ export const SITE_LIMITS = {
   reg_category: 60, // characters in one option
   address: 200,
   source: 120,
+  member_note_title: 60,
+  member_note: 200,
 } as const;
 
 // ---- colour: one brand colour per tenant, made readable --------------------------------------
@@ -130,7 +137,7 @@ export const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 export const PAGE_GRAY = "#f2f2f2"; // Sky --page
 export const INK = "#1f1f1f"; // Sky --ink
 
-export type Theme = { brand: string; hover: string; pale: string; adjusted: boolean };
+export type Theme = { brand: string; hover: string; pale: string; tint: string; chart2: string; adjusted: boolean };
 
 /**
  * One colour in, a readable set out. White text must reach 5:1 on the brand and the brand itself must
@@ -147,7 +154,10 @@ export function deriveTheme(input: string | null | undefined): Theme {
   }
   const hover = luminance(brand) < 0.03 ? mix(brand, "#ffffff", 0.18) : mix(brand, "#000000", 0.2);
   const pale = mix(brand, "#ffffff", 0.75);
-  return { brand, hover, pale, adjusted };
+  // The dashboard: a pale fill for tiles, tracks and the area under a line, and a lighter second series (always drawn dashed or outlined).
+  const tint = mix(brand, "#ffffff", 0.89);
+  const chart2 = mix(brand, "#ffffff", 0.4);
+  return { brand, hover, pale, tint, chart2, adjusted };
 }
 
 // ---- csv --------------------------------------------------------------------------------------
@@ -195,7 +205,27 @@ export type Registration = {
 };
 /** What a person sees on their own invite page: their code and how many people joined with it. Nothing else. */
 export type MemberCard = { member_code: number; invited: number };
-export type TenantRow = TenantBrief & { created_at: string; admin_email: string | null; registrations: number };
+/** One signed-in registrant's dashboard, from member_home. Invitees are first name and date only. */
+export type MemberHome = {
+  me: {
+    name_prefix: string | null;
+    full_name: string;
+    email: string;
+    mobile: string;
+    city: string;
+    category: string | null;
+    address: string | null;
+    source: string | null;
+    member_code: number;
+    joined_at: string;
+  };
+  invited: number;
+  /** The last 16 weeks, oldest first. week = the Monday (company time, UTC+8). */
+  weekly: { week: string; count: number }[];
+  invitees: { first_name: string; joined_at: string }[];
+  note: { title: string | null; text: string | null } | null;
+};
+export type TenantRow =TenantBrief & { created_at: string; admin_email: string | null; registrations: number };
 export type TenantDetail = TenantBrief & {
   created_at: string;
   admin_email: string | null;
@@ -206,7 +236,7 @@ export type TenantDetail = TenantBrief & {
 export type AuditRow = {
   id: number;
   at: string;
-  actor_kind: "tenant_admin" | "platform_admin" | "system";
+  actor_kind: "tenant_admin" | "platform_admin" | "system" | "member";
   action: string;
   detail: Record<string, unknown>;
   tenant_id?: string | null;

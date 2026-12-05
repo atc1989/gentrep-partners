@@ -41,8 +41,15 @@ Agreed in conversation on 2026-11-26. This is the shared understanding the build
 ## Stack
 Next.js 16 + Elysia API in one repo (Bun, TypeScript, Tailwind v4). Supabase: tenant id on every table, RLS, SQL functions for every write. Login per address (host-only cookies). Resend for the two emails (sign-up link, password reset). Trap field and per-visitor limits on public forms. Images in a public-read bucket (2 MB, png/jpeg/webp, generated names, own folder only).
 
+## Member dashboard (added 2026-11-28, Sky 04 look)
+- A registrant asks for a sign-in link at `slug.domain/my` (email only, same answer for every address). The link works once for 1 hour and opens their dashboard. No password. The permanent QR link still shows only the QR and the count.
+- Member = the confirmed email matches a registration on that site. No new table or role; `member_home`, `update_my_details` and `delete_my_registration` find the caller's own row themselves.
+- Pages: Dashboard (7 cards: invites per week, a note from the business, people who joined, invite goals, my details, invite QR, people I invited), Invites (full list, first name and date only), My details (edit, download my data, delete).
+- The tenant writes the blue card's message in the site editor ("Message to members"). It is private: only members get it.
+- Not built: QR scan counts (a new public write that can be inflated and counts visitors who never consented), dark theme (tenant colours need a dark derivation), a leaderboard, a bell, a range picker.
+
 ## Left out on purpose
-Products, orders, payouts, registrant logins, SMS, "someone joined" emails, free-form custom form fields, extra staff per tenant, self-service site deletion, per-tenant fonts, dark public pages, draft-and-publish, custom domains.
+Products, orders, payouts, SMS, "someone joined" emails, free-form custom form fields, extra staff per tenant, self-service site deletion, per-tenant fonts, dark public pages, draft-and-publish, custom domains.
 
 Also left for the second pass (differs from the first sketch): the quote grid and the partner-logo grid. They have no honest placeholder (invented testimonials mislead people), so they arrive together with the list editors.
 

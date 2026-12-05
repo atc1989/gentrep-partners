@@ -1,7 +1,8 @@
 "use client";
 // CRM parts used by both admin areas (playbook: 04 - Design System/CRM/02 - Components). Small on purpose.
-import { ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleX, Clock, Info, RefreshCw, X } from "lucide-react";
-import { useEffect, useId, useRef, type ComponentProps, type ReactNode } from "react";
+import { Check as CheckIcon, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleX, Clock, Copy, Info, RefreshCw, X } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 import type { Loaded } from "@/lib/hooks";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
@@ -92,7 +93,75 @@ export function Alert({ tone = "info", title, children, actions }: { tone?: keyo
   );
 }
 
-/** The three states of a loaded screen: loading text, an error with its retry right under it, or the data. */
+/** Loading is always a skeleton, never a spinner page (playbook: Components, SkeletonRows). */
+export const Skeleton = ({ className = "" }: { className?: string }) => <div className={`cr-skel ${className}`} aria-hidden />;
+
+export function SkeletonRows({ rows = 4 }: { rows?: number }) {
+  return (
+    <div className="cr-skelrows" role="status">
+      <span className="sr-only">Loading…</span>
+      {Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="cr-skel--row" />)}
+    </div>
+  );
+}
+
+/** First table column: the title over a gray line (playbook: CellStack). */
+export const CellStack = ({ title, sub }: { title: ReactNode; sub?: ReactNode }) => (
+  <span className="cr-cell"><span className="cr-cell__title">{title}</span>{sub && <span className="cr-cell__sub">{sub}</span>}</span>
+);
+
+/** Copies a value. The icon swaps to a check and the label says what happened (playbook: CopyButton). */
+export function CopyButton({ value, label = "Copy link" }: { value: string; label?: string }) {
+  const [state, setState] = useState<"idle" | "done" | "failed">("idle");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setState("done");
+    } catch {
+      setState("failed");
+    }
+    setTimeout(() => setState("idle"), 2500);
+  }
+  return (
+    <Button onClick={copy}>
+      {state === "done" ? <CheckIcon size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
+      <span role="status">{state === "done" ? "Copied" : state === "failed" ? "Select and copy by hand" : label}</span>
+    </Button>
+  );
+}
+
+/** Where a page sits. Desktop: parent › current. Phones: only a 44 px "‹ Parent" link (playbook: Breadcrumb). */
+export function Breadcrumb({ parent, current }: { parent: { href: string; label: string }; current: string }) {
+  return (
+    <nav aria-label="Breadcrumb" className="cr-crumb">
+      <Link href={parent.href} className="cr-crumb__back"><ChevronLeft size={16} aria-hidden /> {parent.label}</Link>
+      <span className="cr-crumb__trail" aria-hidden>{parent.label} <ChevronRight size={14} /> {current}</span>
+    </nav>
+  );
+}
+
+/** Page tabs with arrow-key movement. The panel they control carries the same id and role="tabpanel". */
+export function Tabs<T extends string>({ label, tabs, value, onChange }: { label: string; tabs: readonly { id: T; label: string }[]; value: T; onChange: (id: T) => void }) {
+  const move = (e: KeyboardEvent, i: number) => {
+    const next = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : null;
+    if (next === null) return;
+    e.preventDefault();
+    const id = tabs[(next + tabs.length) % tabs.length].id;
+    onChange(id);
+    document.getElementById(`tab-${id}`)?.focus();
+  };
+  return (
+    <div role="tablist" aria-label={label} className="cr-tabs">
+      {tabs.map((t, i) => (
+        <button key={t.id} type="button" role="tab" id={`tab-${t.id}`} aria-selected={value === t.id} aria-controls="tabpanel" tabIndex={value === t.id ? 0 : -1} className="cr-tabs__btn" onClick={() => onChange(t.id)} onKeyDown={(e) => move(e, i)}>
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The three states of a loaded screen: a skeleton, an error with its retry right under it, or the data. */
 export function LoadView<T>({ state, children }: { state: Loaded<T>; children: (data: T) => ReactNode }) {
   if (state.error) {
     return (
@@ -102,7 +171,7 @@ export function LoadView<T>({ state, children }: { state: Loaded<T>; children: (
     );
   }
   if (state.data) return <>{children(state.data)}</>;
-  return <p className="cr-muted" role="status">Loading…</p>;
+  return <SkeletonRows />;
 }
 
 export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
