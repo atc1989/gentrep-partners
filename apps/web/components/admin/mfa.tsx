@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { getSupabase } from "@/lib/supabase";
-import { Alert, Button, Field, PageTitle } from "../crm";
+import { Alert, Button, Field, OtpInput, PageTitle, SkeletonRows } from "../crm";
 
 type Mode = { name: "loading" } | { name: "challenge"; factorId: string } | { name: "enrol"; factorId: string; qr: string; secret: string } | { name: "error"; message: string };
 
@@ -40,19 +40,21 @@ export function MfaFlow() {
     })();
   }, [router]);
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (mode.name !== "challenge" && mode.name !== "enrol") return;
-    if (!/^\d{6}$/.test(code.trim())) return setError("Enter the 6-digit code from your authenticator app.");
+  /** Checks a code. Runs when the 6th digit lands, or on Continue. */
+  async function verify(digits: string) {
+    if (busy || (mode.name !== "challenge" && mode.name !== "enrol")) return;
+    if (!/^\d{6}$/.test(digits)) return setError("Enter the 6-digit code from your authenticator app.");
     setBusy(true);
     setError(null);
-    const { error: err } = await getSupabase().auth.mfa.challengeAndVerify({ factorId: mode.factorId, code: code.trim() });
+    const { error: err } = await getSupabase().auth.mfa.challengeAndVerify({ factorId: mode.factorId, code: digits });
     if (err) {
       setBusy(false);
-      return setError("That code is not right, or it expired. Wait for the next code and try again.");
+      setCode("");
+      return setError("That code is wrong, or it expired. Wait for the next code and try again.");
     }
     router.replace("/admin");
   }
+  const submit = (e: FormEvent) => { e.preventDefault(); void verify(code); };
 
   const signOut = async () => {
     await getSupabase().auth.signOut();
@@ -64,24 +66,23 @@ export function MfaFlow() {
       <PageTitle>Second factor</PageTitle>
       <div className="cr-auth__card cr-card">
         <div className="cr-card__body cr-section">
-          {mode.name === "loading" && <p className="cr-muted" role="status">Loading…</p>}
+          {mode.name === "loading" && <SkeletonRows rows={2} />}
           {mode.name === "error" && <Alert tone="error" actions={<Button small onClick={() => location.reload()}>Try again</Button>}>{mode.message}</Alert>}
           {(mode.name === "challenge" || mode.name === "enrol") && (
             <form className="cr-section" onSubmit={submit} noValidate>
-              <h1 style={{ fontSize: 18, fontWeight: 500 }}>{mode.name === "enrol" ? "Set up your authenticator app" : "Enter your code"}</h1>
+              <h1>{mode.name === "enrol" ? "Set up your authenticator app" : "Enter your code"}</h1>
               {mode.name === "enrol" ? (
                 <>
                   <p className="cr-muted">Scan this with an authenticator app (Google Authenticator, Authy, 1Password), then enter the 6-digit code it shows.</p>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={mode.qr} alt="QR code for your authenticator app" width={180} height={180} style={{ background: "#fff", padding: 8, borderRadius: 8, border: "1px solid var(--border)" }} />
-                  <p className="cr-hint">Cannot scan? Enter this key by hand: <code style={{ overflowWrap: "anywhere" }}>{mode.secret}</code></p>
+                  <img className="cr-qrimg" src={mode.qr} alt="QR code for your authenticator app" width={180} height={180} />
+                  <p className="cr-hint">Cannot scan? Enter this key by hand: <code className="cr-key">{mode.secret}</code></p>
                 </>
               ) : (
                 <p className="cr-muted">Open your authenticator app and enter the 6-digit code for Gentrep.</p>
               )}
-              {error && <Alert tone="error">{error}</Alert>}
-              <Field label="6-digit code">
-                {(p) => <input className="cr-input tnum" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} {...p} />}
+              <Field label="6-digit code" error={error}>
+                {(p) => <OtpInput value={code} onChange={(v) => { setCode(v); setError(null); }} onComplete={verify} autoFocus {...p} />}
               </Field>
               <Button type="submit" variant="primary" block busy={busy}>{mode.name === "enrol" ? "Turn on and continue" : "Continue"}</Button>
               {mode.name === "challenge" && <p className="cr-hint">Lost your phone? Ask another platform admin or the owner to reset your second factor.</p>}

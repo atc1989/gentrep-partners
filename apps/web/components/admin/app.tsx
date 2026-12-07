@@ -6,11 +6,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useId, useState, type ReactNode } from "react";
 import { api, call, messageOf } from "@/lib/api";
 import { getSupabase } from "@/lib/supabase";
-import { Alert, Button, Skeleton, SkeletonRows } from "../crm";
+import { Alert, Button, Skeleton, SkeletonRows, ToastProvider } from "../crm";
 
 export type Area = { kind: "platform" } | { kind: "tenant"; slug: string };
 
-const MeContext = createContext<{ me: Me; email: string; area: Area; signOut: () => Promise<void> } | null>(null);
+const MeContext = createContext<{ me: Me; email: string; area: Area; signOut: () => Promise<void>; refreshMe: () => Promise<void> } | null>(null);
 export const useAdmin = () => {
   const ctx = useContext(MeContext);
   if (!ctx) throw new Error("useAdmin outside AdminApp");
@@ -63,6 +63,12 @@ export function AdminApp({ area, children }: { area: Area; children: ReactNode }
   const signOut = async () => {
     await getSupabase().auth.signOut();
     router.replace("/admin/login");
+  };
+
+  /** Loads who is signed in again (after the business name changed) without the loading screen. */
+  const refreshMe = async () => {
+    const me = (await call(api.me.get())) as Me;
+    setPhase((p) => (p.name === "ready" ? { ...p, me } : p));
   };
 
   useEffect(() => {
@@ -139,7 +145,8 @@ export function AdminApp({ area, children }: { area: Area; children: ReactNode }
   const active = (n: (typeof nav)[number]) => (n.exact ? pathname === n.href : pathname === n.href || pathname.startsWith(`${n.href}/`));
   const contextName = area.kind === "platform" ? "Platform" : phase.me.tenant?.name ?? "";
   return (
-    <MeContext.Provider value={{ me: phase.me, email: phase.email, area, signOut }}>
+    <MeContext.Provider value={{ me: phase.me, email: phase.email, area, signOut, refreshMe }}>
+      <ToastProvider>
       <div className="cr-shell">
         <header className="cr-top">
           <span className="cr-top__title">Gentrep <span className="cr-muted" style={{ fontWeight: 400 }}>· {contextName}</span></span>
@@ -161,6 +168,7 @@ export function AdminApp({ area, children }: { area: Area; children: ReactNode }
           ))}
         </nav>
       </div>
+      </ToastProvider>
     </MeContext.Provider>
   );
 }

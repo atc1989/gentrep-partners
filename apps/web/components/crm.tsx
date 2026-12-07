@@ -2,7 +2,8 @@
 // CRM parts used by both admin areas (playbook: 04 - Design System/CRM/02 - Components). Small on purpose.
 import { Check as CheckIcon, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleX, Clock, Copy, Info, RefreshCw, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 import type { Loaded } from "@/lib/hooks";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
@@ -21,13 +22,15 @@ export function Button({ variant = "secondary", small, block, busy, className = 
   );
 }
 
-export function Field({ label, hint, error, children, id }: { label: string; hint?: string; error?: string | null; children: (p: { id: string; "aria-describedby"?: string; "aria-invalid"?: true }) => ReactNode; id?: string }) {
+/** `aside` sits at the right end of the label line (sign-in: "Forgot password?"). */
+export function Field({ label, hint, error, aside, children, id }: { label: string; hint?: string; error?: string | null; aside?: ReactNode; children: (p: { id: string; "aria-describedby"?: string; "aria-invalid"?: true }) => ReactNode; id?: string }) {
   const auto = useId();
   const fid = id ?? auto;
   const describedBy = [hint && !error && `${fid}-hint`, error && `${fid}-err`].filter(Boolean).join(" ") || undefined;
+  const labelEl = <label className="cr-label" htmlFor={fid}>{label}</label>;
   return (
     <div className="cr-field">
-      <label className="cr-label" htmlFor={fid}>{label}</label>
+      {aside ? <div className="cr-label-row">{labelEl}{aside}</div> : labelEl}
       {children({ id: fid, "aria-describedby": describedBy, "aria-invalid": error ? true : undefined })}
       {hint && !error && <p className="cr-hint" id={`${fid}-hint`}>{hint}</p>}
       {error && (
@@ -244,6 +247,145 @@ export function SidePanel({ open, title, onClose, children }: { open: boolean; t
         <div className="cr-panel__body">{open && children}</div>
       </div>
     </dialog>
+  );
+}
+
+/**
+ * A code of `length` digits: ONE input (so phones offer the code from the SMS and paste works) drawn as boxes.
+ * Spaces and letters are dropped, so "123 456" pastes as 123456. `onComplete` fires when the last digit lands.
+ */
+export function OtpInput({ value, onChange, onComplete, length = 6, ...rest }: { value: string; onChange: (v: string) => void; onComplete?: (v: string) => void; length?: number } & Omit<ComponentProps<"input">, "value" | "onChange">) {
+  const toEnd = (e: { currentTarget: HTMLInputElement }) => e.currentTarget.setSelectionRange(value.length, value.length);
+  return (
+    <div className="cr-otp">
+      <input
+        className="cr-otp__input"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        {...rest}
+        value={value}
+        onFocus={toEnd}
+        onClick={toEnd}
+        onChange={(e) => {
+          const v = e.target.value.replace(/\D/g, "").slice(0, length);
+          onChange(v);
+          if (v.length === length && value.length < length) onComplete?.(v);
+        }}
+      />
+      {Array.from({ length }, (_, i) => (
+        <span key={i} className="cr-otp__box" aria-hidden data-on={i === Math.min(value.length, length - 1) ? "" : undefined}>{value[i] ?? ""}</span>
+      ))}
+    </div>
+  );
+}
+
+/** A file picker drawn as a normal button. The real input is hidden; `onFile` gets the chosen file. */
+export function FileButton({ children, accept, busy, onFile, ...rest }: { children: ReactNode; accept: string; busy?: boolean; onFile: (f: File) => void } & Omit<ComponentProps<"button">, "onClick" | "children">) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input ref={input} type="file" hidden accept={accept} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onFile(f); }} />
+      <Button {...rest} disabled={rest.disabled || busy} onClick={() => input.current?.click()}>{children}</Button>
+    </>
+  );
+}
+
+/* Toast: only for a low-stakes "Saved" or "Copied" (playbook: UI Rules, Toast). Flat, 8 seconds, paused while the pointer or
+   focus is on it, 3 at most (a 4th pushes out the oldest), the same words again merge into "Saved ×2". Failures stay in the page. */
+type ToastItem = { id: number; text: string; count: number };
+const ToastContext = createContext<((text: string) => void) | null>(null);
+export const useToast = () => {
+  const toast = useContext(ToastContext);
+  if (!toast) throw new Error("useToast outside ToastProvider");
+  return toast;
+};
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [items, setItems] = useState<ToastItem[]>([]);
+  const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
+  const next = useRef(0);
+  const [held, setHeld] = useState(false);
+
+  const dismiss = useCallback((id: number) => setItems((l) => l.filter((t) => t.id !== id)), []);
+  const toast = useCallback((text: string) => {
+    setItems((l) => {
+      const same = l.find((t) => t.text === text);
+      if (same) return l.map((t) => (t === same ? { ...t, count: t.count + 1 } : t));
+      return [...l, { id: ++next.current, text, count: 1 }].slice(-3);
+    });
+  }, []);
+
+  // One timer per toast while nothing holds the stack. A merged toast gets a fresh 8 seconds (its `count` changes).
+  useEffect(() => {
+    const live = timers.current;
+    if (held) return;
+    for (const t of items) live.set(t.id, setTimeout(() => dismiss(t.id), 8000));
+    return () => { live.forEach(clearTimeout); live.clear(); };
+  }, [items, held, dismiss]);
+
+  return (
+    <ToastContext.Provider value={toast}>
+      {children}
+      <div className="cr-toasts" role="status" aria-live="polite" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}>
+        {items.map((t) => (
+          <div key={t.id} className="cr-toast">
+            <CircleCheck size={18} aria-hidden />
+            <span className="cr-toast__text">{t.text}{t.count > 1 && <span className="tnum"> ×{t.count}</span>}</span>
+            <Button variant="ghost" aria-label="Close" onClick={() => dismiss(t.id)}><X size={16} aria-hidden /></Button>
+          </div>
+        ))}
+      </div>
+    </ToastContext.Provider>
+  );
+}
+
+/** Pinned while anything is unsaved: the message, then Discard and Save next to it. A failed save shows its reason here. */
+export function UnsavedBar({ dirty, busy, error, onSave, onDiscard }: { dirty: boolean; busy?: boolean; error?: string | null; onSave: () => void; onDiscard: () => void }) {
+  if (!dirty) return null;
+  return (
+    <div className="cr-unsaved" role="group" aria-label="Unsaved changes">
+      <span className={`cr-unsaved__msg${error ? " cr-unsaved__msg--error" : ""}`} role={error ? "alert" : "status"}>
+        {error ? <><CircleX size={16} aria-hidden /> {error}</> : <><Clock size={16} aria-hidden /> You have unsaved changes.</>}
+      </span>
+      <span className="cr-unsaved__actions">
+        <Button onClick={onDiscard} disabled={busy}>Discard</Button>
+        <Button variant="primary" onClick={onSave} busy={busy}>Save changes</Button>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Asks before leaving a page with unsaved edits: a "Leave without saving?" window for in-app links, the browser's own
+ * prompt for reload or close. Not caught: the Back button and code that calls router.push. Render the returned node once.
+ */
+export function useLeaveGuard(dirty: boolean) {
+  const router = useRouter();
+  const [to, setTo] = useState<string | null>(null);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    const click = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null | undefined;
+      if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
+      const url = new URL(a.href, location.href);
+      if (url.origin !== location.origin || (url.pathname === location.pathname && url.search === location.search)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setTo(url.pathname + url.search + url.hash);
+    };
+    window.addEventListener("beforeunload", warn);
+    document.addEventListener("click", click, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", click, true);
+    };
+  }, [dirty]);
+  return (
+    <ConfirmDialog open={to !== null} title="Leave without saving?" confirmLabel="Leave page" cancelLabel="Stay" onConfirm={() => { const go = to; setTo(null); if (go) router.push(go); }} onCancel={() => setTo(null)}>
+      <p>Your changes are not saved.</p>
+    </ConfirmDialog>
   );
 }
 

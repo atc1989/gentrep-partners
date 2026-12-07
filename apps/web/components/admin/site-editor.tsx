@@ -1,12 +1,12 @@
 "use client";
 import { deriveTheme, HEX_RE, isEmail, SITE_LIMITS, type AdminSite, type SiteSettings } from "@gs/api/shared";
-import { CircleCheck, Clock, Eye, X } from "lucide-react";
+import { Eye, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { messageOf } from "@/lib/api";
 import { imageUrl } from "@/lib/config";
 import { useLoad } from "@/lib/hooks";
 import { getSupabase } from "@/lib/supabase";
-import { Alert, Button, Check, Field, LoadView, TextArea, TextField } from "../crm";
+import { Button, Check, Field, FileButton, LoadView, TextArea, TextField, UnsavedBar, useLeaveGuard, useToast } from "../crm";
 import { Landing, SkyRoot } from "../sky/site";
 import { optionsError, optionsToText, parseOptions } from "./reg-options";
 
@@ -47,9 +47,9 @@ function ImageField({ label, hint, value, tenantId, onChange }: { label: string;
   return (
     <Field label={label} hint={hint} error={error}>
       {(p) => (
-        <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+        <div className="cr-filerow">
           {src && /* eslint-disable-next-line @next/next/no-img-element */ <img className="cr-thumb" src={src} alt="" />}
-          <input className="cr-input" style={{ flex: "1 1 200px", width: "auto" }} type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} {...p} />
+          <FileButton accept="image/png,image/jpeg,image/webp" busy={busy} onFile={(f) => void pick(f)} {...p}><Upload size={16} aria-hidden /> {value ? "Replace picture" : "Choose picture"}</FileButton>
           {busy && <span className="cr-muted" role="status">Uploading…</span>}
           {value && !busy && <Button small onClick={() => onChange(null)}><X size={14} aria-hidden /> Remove</Button>}
         </div>
@@ -140,20 +140,15 @@ function Editor({ data, save }: { data: AdminSite; save: (settings: SiteSettings
   const [form, setForm] = useState(data.settings);
   const [hex, setHex] = useState(data.settings.brand_color);
   const [options, setOptions] = useState(() => optionsToText(data.settings.reg_categories));
-  const [baseline, setBaseline] = useState(() => JSON.stringify(data.settings));
-  const [saved, setSaved] = useState(false);
+  const [base, setBase] = useState(data.settings); // what is saved: Discard goes back to it
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
 
-  const dirty = JSON.stringify(form) !== baseline;
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault(); // closing or reloading with unsaved edits asks first
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
-  const set = <K extends keyof SiteSettings>(k: K, v: SiteSettings[K]) => { setForm((f) => ({ ...f, [k]: v })); setSaved(false); };
+  const toast = useToast();
+  const dirty = JSON.stringify(form) !== JSON.stringify(base);
+  const leaveGuard = useLeaveGuard(dirty);
+  const set = <K extends keyof SiteSettings>(k: K, v: SiteSettings[K]) => setForm((f) => ({ ...f, [k]: v }));
   const text = (k: TextKey) => ({ value: form[k] ?? "", onChange: (v: string) => set(k, v === "" ? null : v) });
   const theme = deriveTheme(form.brand_color);
 
@@ -166,8 +161,14 @@ function Editor({ data, save }: { data: AdminSite; save: (settings: SiteSettings
   if (optionsProblem) errors.reg_categories = optionsProblem;
   for (const [k] of SOCIAL) if (form[k] && !URL_RE.test(form[k].trim())) errors[k] = "Start the link with http:// or https://, for example https://facebook.com/yourpage.";
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  function discard() {
+    setForm(base);
+    setHex(base.brand_color);
+    setOptions(optionsToText(base.reg_categories));
+    setSaveError(null);
+  }
+
+  async function submit() {
     if (Object.keys(errors).length) return setSaveError("Fix the fields marked above, then save again.");
     setBusy(true);
     setSaveError(null);
@@ -176,8 +177,8 @@ function Editor({ data, save }: { data: AdminSite; save: (settings: SiteSettings
     try {
       await save(next);
       setForm((cur) => (cur === sent ? next : cur)); // keep anything typed while the save was in flight
-      setBaseline(JSON.stringify(next));
-      setSaved(true);
+      setBase(next);
+      toast("Saved. Your site is updated.");
     } catch (err) {
       setSaveError(messageOf(err));
     } finally {
@@ -188,10 +189,10 @@ function Editor({ data, save }: { data: AdminSite; save: (settings: SiteSettings
   const preview = { name: tenant.name, slug: tenant.slug, settings: form };
   return (
     <div className="cr-editor">
-      <form className="cr-section" style={{ gap: 16 }} onSubmit={submit} noValidate>
+      <form className="cr-section" style={{ gap: 24 }} onSubmit={(e: FormEvent) => { e.preventDefault(); void submit(); }} noValidate>
         <Button className="cr-previewbtn" onClick={() => setPreviewOpen(true)}><Eye size={16} aria-hidden /> Preview</Button>
 
-        <section className="cr-card" aria-labelledby="ed-brand"><div className="cr-card__body cr-section">
+        <section className="cr-section cr-group" aria-labelledby="ed-brand">
           <h2 id="ed-brand">Brand</h2>
           <ImageField label="Logo" hint="PNG, JPEG or WEBP, up to 2 MB." value={form.logo_path} tenantId={tenant.id} onChange={(p) => set("logo_path", p)} />
           <ImageField label="Favicon" hint="The small icon in the browser tab. A square picture works best." value={form.favicon_path} tenantId={tenant.id} onChange={(p) => set("favicon_path", p)} />
@@ -206,35 +207,35 @@ function Editor({ data, save }: { data: AdminSite; save: (settings: SiteSettings
             )}
           </Field>
           {theme.adjusted && <p className="cr-hint">We darkened this colour so white text stays readable.</p>}
-        </div></section>
+        </section>
 
-        <section className="cr-card" aria-labelledby="ed-hero"><div className="cr-card__body cr-section">
+        <section className="cr-section cr-group" aria-labelledby="ed-hero">
           <h2 id="ed-hero">Hero</h2>
           <TextField label="Headline" hint={count(form.hero_headline, LIMIT.hero_headline)} maxLength={LIMIT.hero_headline} placeholder={`Join ${tenant.name}`} {...text("hero_headline")} />
           <TextArea label="Text under the headline" hint={count(form.hero_text, LIMIT.hero_text)} maxLength={LIMIT.hero_text} {...text("hero_text")} />
           <ImageField label="Hero image" hint="Shown beside the headline. PNG, JPEG or WEBP, up to 2 MB." value={form.hero_image_path} tenantId={tenant.id} onChange={(p) => set("hero_image_path", p)} />
-        </div></section>
+        </section>
 
-        <section className="cr-card" aria-labelledby="ed-contact"><div className="cr-card__body cr-section">
+        <section className="cr-section cr-group" aria-labelledby="ed-contact">
           <h2 id="ed-contact">Contact</h2>
           <TextField label="Email" type="email" autoComplete="off" maxLength={120} error={errors.contact_email} {...text("contact_email")} />
           <TextField label="Phone" type="tel" autoComplete="off" maxLength={30} error={errors.contact_phone} {...text("contact_phone")} />
           <TextArea label="Address" hint={count(form.contact_address, LIMIT.contact_address)} maxLength={LIMIT.contact_address} {...text("contact_address")} />
-        </div></section>
+        </section>
 
-        <section className="cr-card" aria-labelledby="ed-social"><div className="cr-card__body cr-section">
+        <section className="cr-section cr-group" aria-labelledby="ed-social">
           <h2 id="ed-social">Social links</h2>
           {SOCIAL.map(([k, label]) => <TextField key={k} label={label} type="url" autoComplete="off" maxLength={300} placeholder="https://" error={errors[k]} {...text(k)} />)}
-        </div></section>
+        </section>
 
-        <section className="cr-card" aria-labelledby="ed-footer"><div className="cr-card__body cr-section">
+        <section className="cr-section cr-group" aria-labelledby="ed-footer">
           <h2 id="ed-footer">Footer and search</h2>
           <TextArea label="Footer text" hint={count(form.footer_blurb, LIMIT.footer_blurb)} maxLength={LIMIT.footer_blurb} {...text("footer_blurb")} />
           <TextField label="Page title in search results" hint={count(form.seo_title, LIMIT.seo_title)} maxLength={LIMIT.seo_title} placeholder={tenant.name} {...text("seo_title")} />
           <TextArea label="Page description in search results" hint={count(form.seo_description, LIMIT.seo_description)} maxLength={LIMIT.seo_description} {...text("seo_description")} />
-        </div></section>
+        </section>
 
-        <section className="cr-card" aria-labelledby="ed-reg"><div className="cr-card__body cr-section">
+        <section className="cr-section cr-group" aria-labelledby="ed-reg">
           <h2 id="ed-reg">Registration form</h2>
           <TextField label="Category field label" hint="e.g. Specialty, Branch, Team" maxLength={LIMIT.reg_category_label} error={errors.reg_category_label} value={form.reg_category_label} onChange={(v) => set("reg_category_label", v)} />
           <TextArea
@@ -248,31 +249,22 @@ function Editor({ data, save }: { data: AdminSite; save: (settings: SiteSettings
           />
           <Check label="Ask for address (required when on)" checked={form.reg_show_address} onChange={(v) => set("reg_show_address", v)} />
           <Check label="Ask where they found you (optional when on)" checked={form.reg_show_source} onChange={(v) => set("reg_show_source", v)} />
-        </div></section>
+        </section>
 
-        <section className="cr-card" aria-labelledby="ed-note"><div className="cr-card__body cr-section">
+        <section className="cr-section cr-group" aria-labelledby="ed-note">
           <h2 id="ed-note">Message to members</h2>
-          <p className="cr-hint">Shown on the blue card of each member&apos;s page after they sign in. Only your members see it, never visitors. Leave both empty to show a short welcome instead.</p>
           <TextField label="Title" hint={count(form.member_note_title ?? null, LIMIT.member_note_title)} maxLength={LIMIT.member_note_title} placeholder={`A message from ${tenant.name}`} {...text("member_note_title")} />
-          <TextArea label="Message" hint={count(form.member_note ?? null, LIMIT.member_note)} maxLength={LIMIT.member_note} {...text("member_note")} />
-        </div></section>
+          <TextArea label="Message" hint={`${count(form.member_note ?? null, LIMIT.member_note)}. Only signed-in members see it.`} maxLength={LIMIT.member_note} {...text("member_note")} />
+        </section>
 
-        <section className="cr-card" aria-labelledby="ed-sections"><div className="cr-card__body cr-section">
+        <section className="cr-section cr-group" aria-labelledby="ed-sections">
           <h2 id="ed-sections">Sections</h2>
           {SECTIONS.map(([k, label, hint]) => <Check key={k} label={label} hint={hint} checked={form[k]} onChange={(v) => set(k, v)} />)}
-        </div></section>
+        </section>
 
-        <div className="cr-section">
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
-            <Button type="submit" variant="primary" busy={busy}>Save changes</Button>
-            <span className="cr-statusline" role="status">
-              {dirty ? <><Clock size={14} aria-hidden /> Unsaved changes</> : saved ? <><CircleCheck size={14} aria-hidden /> Saved just now</> : null}
-            </span>
-          </div>
-          <p className="cr-hint">Saving makes the change live on your site at once.</p>
-          {saveError && <Alert tone="error">{saveError}</Alert>}
-        </div>
+        <UnsavedBar dirty={dirty} busy={busy} error={saveError} onSave={() => void submit()} onDiscard={discard} />
       </form>
+      {leaveGuard}
 
       <InlinePreview {...preview} />
       <PreviewDialog open={previewOpen} onClose={() => setPreviewOpen(false)} {...preview} />

@@ -185,8 +185,9 @@ textarea.cr-input { height: auto; min-height: 88px; padding: 8px 12px; resize: v
 .cr-cell { display: flex; flex-direction: column; min-width: 0; }
 .cr-cell__title { font-weight: 500; overflow-wrap: anywhere; }
 .cr-cell__sub { font-size: 13px; color: var(--muted-fg); overflow-wrap: anywhere; }
-.crm a.cr-cell-link { color: var(--foreground); text-decoration: none; }
-.crm a.cr-cell-link:hover .cr-cell__title { text-decoration: underline; text-underline-offset: 3px; }
+.crm a.cr-cell-link, .crm button.cr-cell-link { color: var(--foreground); text-decoration: none; }
+.crm button.cr-cell-link { background: none; border: 0; padding: 0; font: inherit; text-align: left; cursor: pointer; }
+.crm a.cr-cell-link:hover .cr-cell__title, .crm button.cr-cell-link:hover .cr-cell__title { text-decoration: underline; text-underline-offset: 3px; }
 .cr-table th.cr-num, .cr-table td.cr-num { text-align: right; }
 
 /* breadcrumb: parent > current on desktop, a 44px back link on phones */
@@ -232,3 +233,42 @@ textarea.cr-input { height: auto; min-height: 88px; padding: 8px 12px; resize: v
 .cr-panel__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 20px; min-height: 56px; border-bottom: 1px solid var(--border); background: var(--chrome); }
 .cr-panel__body { flex: 1; overflow: auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
 @media (max-width: 767px) { .cr-panel { width: 100vw; border-left: 0; } }
+
+/* label row: the label, and a small link at its right end (sign-in: Forgot password?) */
+.cr-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cr-label-row a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -14px; font-size: 13px; }
+.cr-pw { position: relative; }
+.cr-pw .cr-input { padding-right: 48px; }
+.cr-pw__toggle { position: absolute; right: 0; top: 0; width: 44px; padding: 0; }
+@media (pointer: coarse), (max-width: 767px) { .cr-pw__toggle { height: 44px; } }
+.cr-auth h1 { font-size: 18px; font-weight: 500; }
+.cr-qrimg { align-self: flex-start; background: #fff; padding: 8px; border-radius: 8px; border: 1px solid var(--border); }
+.cr-key { overflow-wrap: anywhere; }
+
+/* one-time code: one real input over six drawn boxes (44px; gap 6px on phones so it fits a padded panel at 360px) */
+.cr-otp { position: relative; display: flex; gap: 8px; width: fit-content; max-width: 100%; }
+@media (max-width: 480px) { .cr-otp { gap: 6px; } }
+.cr-otp__input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; color: transparent; caret-color: transparent; font-size: 16px; }
+.cr-otp__input::selection { background: transparent; }
+.cr-otp__box { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--input); border-radius: 6px; background: var(--background); font-size: 18px; font-variant-numeric: tabular-nums; }
+.cr-otp__input:focus ~ .cr-otp__box[data-on] { border-color: var(--foreground); box-shadow: 0 0 0 1px var(--foreground); }
+.cr-otp__input[aria-invalid="true"] ~ .cr-otp__box { border-color: var(--down); box-shadow: none; }
+
+/* toast: "Saved", "Copied". Flat, one border, 3 at most, 8 seconds */
+.cr-toasts { position: fixed; z-index: 40; top: 64px; left: 16px; right: 16px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+@media (min-width: 768px) { .cr-toasts { top: auto; left: auto; right: 24px; bottom: 24px; width: 360px; flex-direction: column-reverse; } }
+.cr-toast { pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 2px 2px 2px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--background); box-shadow: var(--float); animation: cr-pop var(--motion-base) var(--ease-out); }
+.cr-toast > svg { flex: none; color: var(--up); }
+.cr-toast__text { flex: 1; min-width: 0; padding-block: 8px; }
+
+/* unsaved bar: pinned to the bottom of the page while anything is unsaved (phones: above the bottom tabs) */
+.cr-unsaved { position: sticky; z-index: 10; bottom: calc(64px + env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 8px 8px 8px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--chrome); }
+@media (min-width: 768px) { .cr-unsaved { bottom: 16px; } }
+.cr-unsaved__msg { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
+.cr-unsaved__msg--error { color: var(--down); }
+.cr-unsaved__actions { display: flex; gap: 8px; margin-left: auto; }
+
+/* a section of a page that edits in place: no frame, a line above it (playbook: settings sections) */
+.cr-group { gap: 16px; }
+.cr-group + .cr-group { padding-top: 24px; border-top: 1px solid var(--border); }
+.cr-filerow { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }

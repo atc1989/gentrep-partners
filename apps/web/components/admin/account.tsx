@@ -7,18 +7,17 @@ import { formatDate } from "@/lib/format";
 import { useLoad } from "@/lib/hooks";
 import { getSupabase } from "@/lib/supabase";
 import { useUrlParams } from "@/lib/url-state";
-import { Alert, Button, Empty, LoadView, TextField } from "../crm";
+import { Button, Empty, LoadView, TextField, useToast } from "../crm";
 
 export function PasswordForm() {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [errors, setErrors] = useState<{ password?: string; confirm?: string }>({});
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
+  const toast = useToast();
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    setDone(false);
     const next: typeof errors = {};
     if (password.length < PASSWORD_MIN) next.password = `Use at least ${PASSWORD_MIN} characters. You have ${password.length}.`;
     else if (password.length > PASSWORD_MAX) next.password = `Use at most ${PASSWORD_MAX} characters.`;
@@ -31,7 +30,7 @@ export function PasswordForm() {
     if (error) return setErrors({ password: error.message });
     setPassword("");
     setConfirm("");
-    setDone(true);
+    toast("Password changed.");
   }
 
   return (
@@ -39,7 +38,6 @@ export function PasswordForm() {
       <TextField label="New password" type="password" autoComplete="new-password" hint={`At least ${PASSWORD_MIN} characters. A passphrase of a few words works well.`} error={errors.password} value={password} onChange={setPassword} />
       <TextField label="Confirm new password" type="password" autoComplete="new-password" error={errors.confirm} value={confirm} onChange={setConfirm} />
       <div><Button type="submit" variant="primary" busy={busy}>Change password</Button></div>
-      {done && <Alert tone="ok">Your password is changed. Use it the next time you sign in.</Alert>}
     </form>
   );
 }
@@ -48,11 +46,10 @@ export function TenantNameForm({ name, onSaved }: { name: string; onSaved?: (nam
   const [value, setValue] = useState(name);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
+  const toast = useToast();
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    setDone(false);
     const v = value.trim();
     if (v.length < 2 || v.length > 80) return setError("Use 2 to 80 characters.");
     setBusy(true);
@@ -60,7 +57,7 @@ export function TenantNameForm({ name, onSaved }: { name: string; onSaved?: (nam
     try {
       await call(api.admin.account.patch({ name: v }));
       setValue(v);
-      setDone(true);
+      toast("Name saved.");
       onSaved?.(v);
     } catch (err) {
       setError(messageOf(err));
@@ -73,7 +70,6 @@ export function TenantNameForm({ name, onSaved }: { name: string; onSaved?: (nam
     <form className="cr-section" onSubmit={submit} noValidate>
       <TextField label="Business name" maxLength={80} error={error} value={value} onChange={setValue} />
       <div><Button type="submit" variant="primary" busy={busy}>Save name</Button></div>
-      {done && <Alert tone="ok">Name saved.</Alert>}
     </form>
   );
 }

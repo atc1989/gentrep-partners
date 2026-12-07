@@ -42,22 +42,21 @@ export function LoginForm({ title }: { title: string }) {
       <PageTitle>Sign in</PageTitle>
       <div className="cr-auth__card cr-card">
         <form className="cr-card__body cr-section" onSubmit={submit} noValidate>
-          <h1 style={{ fontSize: 18, fontWeight: 500 }}>{title}</h1>
+          <h1>{title}</h1>
           {reason && <Alert tone="warn">{reason}</Alert>}
           {error && <Alert tone="error">{error}</Alert>}
           <Field label="Email">{(p) => <input className="cr-input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} {...p} />}</Field>
-          <Field label="Password">
+          <Field label="Password" aside={<Link href="/forgot">Forgot password?</Link>}>
             {(p) => (
-              <div style={{ position: "relative" }}>
-                <input className="cr-input" type={show ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} style={{ paddingRight: 48 }} {...p} />
-                <button type="button" className="cr-btn cr-btn--ghost" aria-label={show ? "Hide password" : "Show password"} aria-pressed={show} onClick={() => setShow((s) => !s)} style={{ position: "absolute", right: 0, top: 0, width: 44, padding: 0 }}>
+              <div className="cr-pw">
+                <input className="cr-input" type={show ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} {...p} />
+                <button type="button" className="cr-btn cr-btn--ghost cr-pw__toggle" aria-label={show ? "Hide password" : "Show password"} aria-pressed={show} onClick={() => setShow((s) => !s)}>
                   {show ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
                 </button>
               </div>
             )}
           </Field>
           <Button type="submit" variant="primary" block busy={busy}>Sign in</Button>
-          <Link href="/forgot" className="cr-muted" style={{ minHeight: 44, display: "inline-flex", alignItems: "center" }}>Forgot your password?</Link>
         </form>
       </div>
     </div>

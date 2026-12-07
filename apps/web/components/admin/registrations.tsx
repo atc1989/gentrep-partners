@@ -1,6 +1,6 @@
 "use client";
 import { INVITE_CODE_RE, showMobile, type Paged, type Registration } from "@gs/api/shared";
-import { Check, Copy, Download, Search, X } from "lucide-react";
+import { Download, Search, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { messageOf } from "@/lib/api";
 import { downloadCsv } from "@/lib/download";
@@ -8,29 +8,14 @@ import { formatDate } from "@/lib/format";
 import { useDebounced, useLoad } from "@/lib/hooks";
 import { useUrlParams } from "@/lib/url-state";
 import { QrCode, type QrHandle } from "../qr";
-import { Alert, Button, ConfirmDialog, Empty, LoadView, Pager, SidePanel } from "../crm";
+import { Alert, Button, CellStack, ConfirmDialog, CopyButton, Empty, LoadView, Pager, SidePanel } from "../crm";
 
 const invitedBy = (r: Registration) => (r.referred_by_code == null ? null : `${r.referred_by_name ?? "Someone"} #${r.referred_by_code}`);
 
 /** A person's invite link and its QR. The link is on the tenant's own host, which is the host the admin runs on. */
 function InviteBlock({ code, name, onShowInvited }: { code: number; name: string; onShowInvited: () => void }) {
   const qr = useRef<QrHandle>(null);
-  const [copy, setCopy] = useState<"idle" | "done" | "failed">("idle");
   const link = `${location.origin}/j/${code}`;
-  useEffect(() => {
-    if (copy === "idle") return;
-    const t = setTimeout(() => setCopy("idle"), 3000);
-    return () => clearTimeout(t);
-  }, [copy]);
-
-  async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopy("done");
-    } catch {
-      setCopy("failed");
-    }
-  }
 
   return (
     <section className="cr-qr" aria-label="Invite QR">
@@ -38,10 +23,9 @@ function InviteBlock({ code, name, onShowInvited }: { code: number; name: string
       <div className="cr-qr__img"><QrCode ref={qr} value={link} label={`QR code that opens the invite link of ${name}`} filename={`invite-qr-${code}.png`} size={200} /></div>
       <p className="cr-qr__link tnum">{link}</p>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        <Button onClick={copyLink}>{copy === "done" ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />} Copy link</Button>
+        <CopyButton value={link} />
         <Button onClick={() => qr.current?.download()}><Download size={16} aria-hidden /> Download PNG</Button>
       </div>
-      <p className="cr-hint" role="status">{copy === "done" ? "Link copied." : copy === "failed" ? "Could not copy. Select the link above and copy it by hand." : ""}</p>
       <Button onClick={onShowInvited}>Show people they invited</Button>
     </section>
   );
@@ -142,13 +126,12 @@ export function RegistrationsView({ load, onDelete, exportPath, canFilterByCode,
               <div className="hidden md:block cr-tablewrap">
                 <table className="cr-table">
                   <thead>
-                    <tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col" className="hidden xl:table-cell">Mobile</th><th scope="col" className="hidden xl:table-cell">City</th><th scope="col">Code</th><th scope="col">Invited by</th><th scope="col">Registered</th></tr>
+                    <tr><th scope="col">Name</th><th scope="col" className="hidden xl:table-cell">Mobile</th><th scope="col" className="hidden xl:table-cell">City</th><th scope="col">Code</th><th scope="col">Invited by</th><th scope="col">Registered</th></tr>
                   </thead>
                   <tbody>
                     {data.rows.map((r) => (
                       <tr key={r.id} data-click onClick={() => setOpen(r)}>
-                        <td><button type="button" className="cr-btn cr-btn--ghost" style={{ height: "auto", padding: 0, fontWeight: 500 }} onClick={(e) => { e.stopPropagation(); setOpen(r); }}>{r.name_prefix ? `${r.name_prefix} ` : ""}{r.full_name}</button></td>
-                        <td>{r.email}</td>
+                        <td><button type="button" className="cr-cell-link" onClick={(e) => { e.stopPropagation(); setOpen(r); }}><CellStack title={`${r.name_prefix ? `${r.name_prefix} ` : ""}${r.full_name}`} sub={r.email} /></button></td>
                         <td className="tnum hidden xl:table-cell">{showMobile(r.mobile)}</td>
                         <td className="hidden xl:table-cell">{r.city}</td>
                         <td className="tnum">{r.member_code}</td>
@@ -217,15 +200,14 @@ export function RegistrationsView({ load, onDelete, exportPath, canFilterByCode,
             {onDelete && (
               <>
                 <hr className="cr-divider" />
-                <p className="cr-hint">Someone who asks to be removed can be deleted here. This cannot be undone, and the deletion is logged.</p>
-                <Button variant="secondary" onClick={() => setConfirm(true)}>Delete this registration</Button>
+                <div><Button onClick={() => setConfirm(true)}><Trash2 size={16} aria-hidden /> Delete registration</Button></div>
               </>
             )}
           </>
         )}
       </SidePanel>
       <ConfirmDialog open={confirm} title="Delete this registration?" confirmLabel="Delete registration" busy={busy} error={error} onConfirm={remove} onCancel={() => { setConfirm(false); setError(null); }}>
-        <p>{open?.full_name} will be removed from your list. This cannot be undone.</p>
+        <p>{open?.full_name} will be removed from your list. This cannot be undone, and the deletion is logged.</p>
       </ConfirmDialog>
     </div>
   );
