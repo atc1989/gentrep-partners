@@ -285,7 +285,7 @@ export function ReservedList() {
 
 // ---- QR of the main page ----------------------------------------------------------------------
 
-/** A QR for gentrep.xyz itself, the page where a business signs up. Drawn in the browser, nothing is stored. */
+/** A QR for the root domain itself, the page where a business signs up. Drawn in the browser, nothing is stored. */
 export function MainQr() {
   const qr = useRef<QrHandle>(null);
   const link = rootUrl();

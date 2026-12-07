@@ -4,12 +4,12 @@ Agreed in conversation on 2026-11-26. This is the shared understanding the build
 
 ## Product
 - Separate product: own repo, Vercel project and Supabase projects. GutGuard is untouched.
-- Two sign-ups: a business creates a tenant at `gentrep.xyz`; people (customers, members, resellers) register on the tenant's page.
+- Two sign-ups: a business creates a tenant at `gentrepacademy.com` (dev: `gentrep.xyz`); people (customers, members, resellers) register on the tenant's page.
 - Three roles: super admin, tenant admin (one per tenant, one tenant per email), registrant (a row, no login, type "member").
 
 ## Addresses
-- `gentrep.xyz`: sign-up, terms, privacy, `/admin` (super admin). Staging: `*.staging.gentrep.xyz` on the dev database.
-- `slug.gentrep.xyz`: landing, `/registration`, `/privacy`, `/admin`.
+- `gentrepacademy.com`: sign-up, terms, privacy, `/admin` (super admin). Production. Dev: `gentrep.xyz` and `*.gentrep.xyz` on the dev database.
+- `slug.gentrepacademy.com` (dev: `slug.gentrep.xyz`): landing, `/registration`, `/privacy`, `/admin`.
 - Slug auto-fills from the business name, editable at sign-up, live availability check; later changes by super admin only (no redirect from the old one). A reserved list (editable by super admin) blocks system words and bank or brand names.
 
 ## Tenant sign-up

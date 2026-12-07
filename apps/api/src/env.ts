@@ -24,7 +24,7 @@ export const env = {
   SUPABASE_PUBLISHABLE_KEY: need("SUPABASE_PUBLISHABLE_KEY"),
   // Auth admin only (create sign-up links, set the pending site). Never reads or writes business data. Never sent to the browser.
   SUPABASE_SECRET_KEY: Bun.env.SUPABASE_SECRET_KEY ?? "",
-  // Host (with port when it has one) that tenant sites hang off: gentrep.xyz, staging.gentrep.xyz or localhost:3000.
+  // Host (with port when it has one) that tenant sites hang off: gentrepacademy.com (production), gentrep.xyz (dev) or localhost:3000.
   ROOT_DOMAIN: need("ROOT_DOMAIN").toLowerCase(),
   EMAIL_MODE: emailMode,
   RESEND_API_KEY: Bun.env.RESEND_API_KEY ?? "",

@@ -1,8 +1,8 @@
 # Gentrep Sites — notes for the agent
 
-**Not live yet.** Built against a local Supabase (Docker) and, after the owner adds keys, a **dev** Supabase project. No production project exists. Read this file first, then open only the files the task touches.
+**Production domain is `gentrepacademy.com`; `gentrep.xyz` is the dev domain** (`sandbox` branch). **Since 2026-12-07 the one hosted Supabase project (the one `supabase link` and the Vercel keys point at) is PRODUCTION.** No hosted dev project exists yet, so the agent works against local Supabase (Docker) only. Read this file first, then open only the files the task touches.
 
-A whitelabel platform. A business signs up on `gentrep.xyz`, gets `slug.gentrep.xyz` (landing page, registration page, its own admin). People register on the tenant's page; the tenant's admin sees them. A super admin runs the platform. Plan, decisions and what was left out on purpose: `docs/PLAN.md`.
+A whitelabel platform. A business signs up on `gentrepacademy.com`, gets `slug.gentrepacademy.com` (landing page, registration page, its own admin). People register on the tenant's page; the tenant's admin sees them. A super admin runs the platform. Plan, decisions and what was left out on purpose: `docs/PLAN.md`.
 
 ## Layout
 
@@ -13,7 +13,7 @@ apps/api     Elysia on Bun. src/index.ts wires routes and exports App (Eden type
   src/routes/      public.ts (no sign-in, per-IP limits), admin.ts (/me, /admin: a tenant's own admin), platform.ts (/platform: super admin)
   src/shared.ts    pure helpers used by api AND web: slug, PH mobile, colour theme, csv, response types
 apps/web     Next 16 (App Router), Tailwind v4. proxy.ts maps slug.domain/x -> app/s/[slug]/x (address bar unchanged)
-  app/(platform)/   gentrep.xyz: sign-up, terms, privacy, /admin (super admin)
+  app/(platform)/   root domain: sign-up, terms, privacy, /admin (super admin)
   app/s/[slug]/     tenant: (site) landing/registration/privacy/my-qr and my/ (member dashboard: Sky 04, components/sky/member-*.tsx), (auth) confirm/forgot, admin/(app) registrations, site editor, account
   components/sky/   public look (Sky design system); components/crm.tsx + components/admin/  admin look (CRM)
   lib/api.ts        Eden client (browser sends Bearer); lib/server.ts getSite() for server components
@@ -28,14 +28,14 @@ Roles: **super admin** (`app.platform_admins`, counts only at aal2 = second fact
 ## Commands
 
 - `bun run typecheck` · `bun run test` (PGlite policy tests + API tests on a Supabase test double + unit tests; offline) · `bun run build`
-- `supabase start` (Docker; ports 56321+ so it can sit beside other projects), then `bun run test:e2e` runs the API tests against the real local stack. For a dev project set `E2E_SUPABASE_URL`, `E2E_SUPABASE_PUBLISHABLE_KEY`, `E2E_SUPABASE_SECRET_KEY` and `E2E_ALLOW_HOSTED=1` (it creates fake tenants: dev only).
+- `supabase start` (Docker; ports 56321+ so it can sit beside other projects), then `bun run test:e2e` runs the API tests against the real local stack. For a hosted DEV project (none yet) set `E2E_SUPABASE_URL`, `E2E_SUPABASE_PUBLISHABLE_KEY`, `E2E_SUPABASE_SECRET_KEY` and `E2E_ALLOW_HOSTED=1` (it creates fake tenants: never the production project).
 - Local app: API `cd apps/api && bun src/index.ts` (:4000, `.env` from `.env.example`, `EMAIL_MODE=console` prints links), web `cd apps/web && bun run dev` (:3000). Tenant sites are `slug.localhost:3000`. `NEXT_PUBLIC_*` is baked in at build: restart after changing it.
 - First super admin: `cd apps/api && bun scripts/create-super-admin.ts you@example.com`
-- New migration: `supabase/migrations/2026MMDD0000NN_name.sql` with RLS on, grants revoked then granted back, function execute revoked from public/anon/authenticated then granted. Add its test to `supabase/tests/db.test.ts` first. Apply to the DEV project by hand.
+- New migration: `supabase/migrations/2026MMDD0000NN_name.sql` with RLS on, grants revoked then granted back, function execute revoked from public/anon/authenticated then granted. Add its test to `supabase/tests/db.test.ts` first. The owner applies it to the hosted project (production) by hand; the agent never does.
 
 ## Never
 
-- **Never apply a migration, run tests or create test data against a production project.** Production does not exist yet; when it does, only the owner releases to it. `supabase db reset --linked` is forbidden.
+- **Never apply a migration, run tests or create test data against a production project.** The linked hosted project IS production: only the owner releases to it, and a plain `supabase db push` hits it. `supabase db reset --linked` is forbidden.
 - Never use the service role for data. `serviceClient()` is Auth admin only (create sign-up link, set pending metadata, first super admin).
 - Never read a tenant id from the request, never put `role`/`tenant_id`/`status` in a body schema, never weaken a policy to make a feature work.
 - Never log tokens or request bodies. Never put a secret in `NEXT_PUBLIC_*`. Only the Supabase URL, publishable key, `/api` and the root domain reach the browser.

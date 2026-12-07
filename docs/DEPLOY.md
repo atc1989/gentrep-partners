@@ -1,23 +1,26 @@
 # DEPLOY.md
 
-Two Supabase projects (`gentrep-sites-dev` now, production at launch), one Vercel project with two services from `vercel.json` (web + api container, one domain), Resend for email. Steps marked **Owner** need your accounts. Claude does the rest.
+**Decision 2026-12-07: the existing hosted Supabase project (the one the Vercel keys and `supabase link` point at) is PRODUCTION. There is no hosted dev project yet.** Until one exists, `gentrep.xyz` (Preview, `sandbox`) must not take sign-ups or test data, because it would share production's database; the Supabase CLI link is production too, so `supabase db push` is owner-only. Section 1 below is how to create the dev project. Target layout: two Supabase projects (dev and production), one Vercel project with two services from `vercel.json` (web + api container, one domain), Resend for email. Steps marked **Owner** need your accounts. Claude does the rest.
 
-Environments (playbook: 06 - Deploy): local (Docker Supabase, fake data) -> dev project (staging site at `*.staging.gentrep.xyz`) -> production (`*.gentrep.xyz`, after launch checks). Nothing is shared between them: own keys, own database. Staging stays after launch: it is where every change is checked before it reaches production.
+Environments (playbook: 06 - Deploy): local (Docker Supabase, fake data) -> dev project (the dev site at `gentrep.xyz`, `*.gentrep.xyz`) -> production (`gentrepacademy.com`, `*.gentrepacademy.com`, after launch checks). Nothing is shared between them: own keys, own database. `gentrep.xyz` is the dev/staging domain and stays after launch: it is where every change is checked before it reaches production.
 
-| | Staging | Production |
+| | Dev (staging) | Production |
 |---|---|---|
-| Addresses | `staging.gentrep.xyz`, `*.staging.gentrep.xyz` | `gentrep.xyz`, `*.gentrep.xyz` |
+| Addresses | `gentrep.xyz`, `*.gentrep.xyz` | `gentrepacademy.com`, `*.gentrepacademy.com` |
 | Git branch | `sandbox` | `main` |
 | Vercel environment | Preview, variables scoped to branch `sandbox` | Production |
 | Supabase project | dev (fake data) | production (real data) |
 | `APP_ENV` | `staging` | `production` |
+| `NEXT_PUBLIC_INDEXABLE` | unset | `true` |
 | `LINK_SECRET`, keys, Resend key | its own | its own, never the staging value |
 
 Flow: feature branch -> PR into `sandbox` -> check on staging -> PR `sandbox` into `main`. **Claude never touches the production Supabase project: no migration, no test run, no test data.** The owner applies migrations there by hand, schema first, code second. The Supabase CLI in this repo is linked to the DEV project: a plain `supabase db push` hits dev, so for production the owner runs `supabase db push --db-url "<production url>"` from their own terminal. Never `db reset --linked`, never `config push` (`config.toml` has `site_url = localhost`).
 
-Staging serves `Disallow: /` in `robots.txt` (see `robotsText` in `apps/web/lib/host.ts`), keyed on `NEXT_PUBLIC_ROOT_DOMAIN` starting with `staging.`.
+Search engines: `robots.txt` serves `Disallow: /` unless `NEXT_PUBLIC_INDEXABLE=true` (see `robotsText` in `apps/web/lib/host.ts`). It fails closed: dev, local and any build that forgets the variable stay blocked. Set it to `true` on production only.
 
-## 1. Dev Supabase project (Owner creates, Claude applies)
+## 1. Dev Supabase project (Owner creates, Claude applies) - NOT created yet
+
+When created: re-link the CLI to it (`supabase link`) so a plain `db push` hits dev, give Vercel Preview (`sandbox`) its keys, and make the shared Production+Preview variables Production-only.
 
 1. **Owner:** new project `gentrep-sites-dev`, region Singapore. Dashboard -> Project Settings -> API: copy the project URL, the publishable key and the secret key. Keep them in a password manager, never in chat.
 2. **Owner:** put them in `apps/api/.env` (see `.env.example`: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`) and `apps/web/.env.local` (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`). Also the project reference and database password for linking.
@@ -27,14 +30,14 @@ Staging serves `Disallow: /` in `robots.txt` (see `robotsText` in `apps/web/lib/
 
 ## 2. Email: Resend (Owner)
 
-1. New Resend account (a new data processor: it is listed in the privacy notice). Verify a sending subdomain, for example `mail.gentrep.xyz`: add the SPF and DKIM records Resend shows. Add DMARC on the root (`p=none` first). Root domain that sends no mail: `v=spf1 -all`.
-2. API key -> `RESEND_API_KEY`; sender -> `EMAIL_FROM` (`Gentrep <no-reply@mail.gentrep.xyz>`).
+1. New Resend account (a new data processor: it is listed in the privacy notice). Verify a sending subdomain per environment (production: `mail.gentrepacademy.com`, dev: `mail.gentrep.xyz`): add the SPF and DKIM records Resend shows. Add DMARC on the root (`p=none` first). Root domain that sends no mail: `v=spf1 -all`.
+2. API key -> `RESEND_API_KEY`; sender -> `EMAIL_FROM` (production `Gentrep <no-reply@mail.gentrepacademy.com>`, dev `Gentrep <no-reply@mail.gentrep.xyz>`).
 3. Send one sign-up link and one reset to an outside mailbox. Check the headers show SPF, DKIM and DMARC pass.
 
 ## 3. Vercel (Owner)
 
 1. Add the repo (private). Leave Root Directory at the repo root: `vercel.json` defines both services. Region `sin1`.
-2. Domains: add `gentrep.xyz`, `*.gentrep.xyz` (staging: `staging.gentrep.xyz` and `*.staging.gentrep.xyz`). The domain's nameservers must be Vercel's: a wildcard needs Vercel to issue the wildcard certificate. Copy any existing DNS records (email!) first.
+2. Domains: add `gentrepacademy.com`, `*.gentrepacademy.com` (production) and `gentrep.xyz`, `*.gentrep.xyz` (dev). Each domain's nameservers must be Vercel's: a wildcard needs Vercel to issue the wildcard certificate. Copy any existing DNS records (email!) first. Both registrar accounts and the DNS account get MFA.
 3. Environment variables (one set per environment; staging uses the DEV project's keys):
 
 | Variable | Value | Used by |
@@ -42,7 +45,8 @@ Staging serves `Disallow: /` in `robots.txt` (see `robotsText` in `apps/web/lib/
 | `NEXT_PUBLIC_SUPABASE_URL` | project URL | web (browser) |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_…` | web (browser) |
 | `NEXT_PUBLIC_API_URL` | `/api` | web |
-| `NEXT_PUBLIC_ROOT_DOMAIN` | `staging.gentrep.xyz` / `gentrep.xyz` | web, proxy |
+| `NEXT_PUBLIC_ROOT_DOMAIN` | `gentrep.xyz` (dev) / `gentrepacademy.com` (production) | web, proxy |
+| `NEXT_PUBLIC_INDEXABLE` | `true` on production only; leave unset on dev | web (robots.txt) |
 | `NEXT_PUBLIC_LEGAL_DRAFT` | `true` until a lawyer or the DPO has read the terms and privacy notice | web |
 | `NEXT_PUBLIC_OPERATOR_NAME`, `_ADDRESS`, `NEXT_PUBLIC_DPO_EMAIL` | the legal entity running the platform | web (legal pages) |
 | `APP_ENV` | `staging` / `production` | api |
@@ -55,7 +59,7 @@ Staging serves `Disallow: /` in `robots.txt` (see `robotsText` in `apps/web/lib/
 | `PORT` | `4000` | api |
 
 Do **not** set `API_ORIGIN` on Vercel (local only). `NEXT_PUBLIC_*` is baked into the build: redeploy after changing one.
-4. Branches: `sandbox` -> the staging site, `main` -> production. In Vercel the staging variables live in the **Preview** environment scoped to branch `sandbox`; the Production environment holds production values only. Set the staging domains to the git branch `sandbox`. Do the split (create `sandbox`, copy variables to Preview, move the staging domains, check staging) **before** putting any production value in the Production environment. Other preview builds use dev variables, never production's. Protect `main` on GitHub: pull request and passing CI required, no force-push.
+4. Branches: `sandbox` -> the staging site, `main` -> production. In Vercel the staging variables live in the **Preview** environment scoped to branch `sandbox`; the Production environment holds production values only. Set the dev domains (`gentrep.xyz`, `*.gentrep.xyz`) to the git branch `sandbox`; `gentrepacademy.com` and `*.gentrepacademy.com` stay on Production (`main`). Do the split (create `sandbox`, copy variables to Preview, move the staging domains, check staging) **before** putting any production value in the Production environment. Other preview builds use dev variables, never production's. Protect `main` on GitHub: pull request and passing CI required, no force-push.
 5. After deploy: `https://<root>/api/health` answers `{"ok":true}`; a call with no token gets 401; `curl -I` shows the CSP and `X-Frame-Options`.
 
 ## 4. First super admin (Owner runs it)
@@ -79,7 +83,8 @@ Vercel -> Settings -> Environment Variables, **Production only** (untick Preview
 NEXT_PUBLIC_SUPABASE_URL=https://<production-ref>.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<sb_publishable_... of the PRODUCTION project>
 NEXT_PUBLIC_API_URL=/api
-NEXT_PUBLIC_ROOT_DOMAIN=gentrep.xyz
+NEXT_PUBLIC_ROOT_DOMAIN=gentrepacademy.com
+NEXT_PUBLIC_INDEXABLE=true               # production only; dev leaves it unset
 NEXT_PUBLIC_LEGAL_DRAFT=true            # false only after the terms and privacy notice are reviewed
 NEXT_PUBLIC_OPERATOR_NAME=<legal entity name>
 NEXT_PUBLIC_OPERATOR_ADDRESS=<legal entity address>
@@ -90,10 +95,10 @@ APP_ENV=production
 SUPABASE_URL=https://<production-ref>.supabase.co
 SUPABASE_PUBLISHABLE_KEY=<same publishable key>
 SUPABASE_SECRET_KEY=<sb_secret_... of the PRODUCTION project>   # Sensitive
-ROOT_DOMAIN=gentrep.xyz
+ROOT_DOMAIN=gentrepacademy.com
 EMAIL_MODE=resend
 RESEND_API_KEY=<production Resend key>                          # Sensitive
-EMAIL_FROM=Gentrep <no-reply@mail.gentrep.xyz>
+EMAIL_FROM=Gentrep <no-reply@mail.gentrepacademy.com>
 LINK_SECRET=<new 32+ character value, see below>                # Sensitive, never the staging value
 PORT=4000
 ```
@@ -127,16 +132,16 @@ Before the deploy
 - [ ] Both migrations are on the production project (`supabase migration list --db-url "<production url>"` shows local and remote equal), applied by you.
 - [ ] Staging (from `sandbox`, same commit) passed: register, emailed link opens `/my-qr`, `/j/<code>` shows "Ref number #...", the admin shows Code and Invited by.
 - [ ] Production variables set (block above), `LINK_SECRET` differs from staging's, nothing `NEXT_PUBLIC_` holds a secret.
-- [ ] Resend sending domain verified (SPF, DKIM pass); DNS on Vercel; `gentrep.xyz` and `*.gentrep.xyz` show a valid certificate.
+- [ ] Resend sending domain verified (SPF, DKIM pass); DNS on Vercel; `gentrepacademy.com` and `*.gentrepacademy.com` show a valid certificate.
 
 After the deploy
-- [ ] Health: `curl.exe -s https://gentrep.xyz/api/health` prints `{"ok":true}`.
-- [ ] No token: `curl.exe -s -o NUL -w "%{http_code}" https://gentrep.xyz/api/me` prints `401`.
+- [ ] Health: `curl.exe -s https://gentrepacademy.com/api/health` prints `{"ok":true}`.
+- [ ] No token: `curl.exe -s -o NUL -w "%{http_code}" https://gentrepacademy.com/api/me` prints `401`.
 - [ ] Headers: `curl.exe -sI https://gentrep.xyz` shows `Content-Security-Policy` and `X-Frame-Options`.
-- [ ] Robots: `curl.exe -s https://gentrep.xyz/robots.txt` does **not** say `Disallow: /` (that is staging only).
-- [ ] Member card route answers a bad token with 404 and writes nothing: `curl.exe -s -X POST https://gentrep.xyz/api/public/sites/<slug>/card -H "content-type: application/json" -d '{\"token\":\"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\"}'` prints `{"error":"This link is not valid."}`.
-- [ ] Invite scan: `curl.exe -sI https://<slug>.gentrep.xyz/j/100000` shows `307` and `location: /registration`. On an active tenant it also sets `gs_ref` (HttpOnly, SameSite=Lax, Secure, no `Domain`).
-- [ ] `https://<slug>.gentrep.xyz/my-qr` with no `#k=` shows "This link does not work", and `/robots.txt` on the tenant lists `Disallow: /my-qr`.
+- [ ] Robots: `curl.exe -s https://gentrepacademy.com/robots.txt` does **not** say `Disallow: /` (that is dev only). On dev, `https://gentrep.xyz/robots.txt` must say `Disallow: /`.
+- [ ] Member card route answers a bad token with 404 and writes nothing: `curl.exe -s -X POST https://gentrepacademy.com/api/public/sites/<slug>/card -H "content-type: application/json" -d '{\"token\":\"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\"}'` prints `{"error":"This link is not valid."}`.
+- [ ] Invite scan: `curl.exe -sI https://<slug>.gentrepacademy.com/j/100000` shows `307` and `location: /registration`. On an active tenant it also sets `gs_ref` (HttpOnly, SameSite=Lax, Secure, no `Domain`).
+- [ ] `https://<slug>.gentrepacademy.com/my-qr` with no `#k=` shows "This link does not work", and `/robots.txt` on the tenant lists `Disallow: /my-qr`.
 - [ ] Landing and tenant sign-up pages load; the privacy notice mentions the `gs_ref` cookie.
 - [ ] First super admin created with the production keys and a second enrolled (section 4); sign-in asks for the second factor.
 - [ ] Watch the Vercel and Supabase logs for ten minutes: no 5xx, no token or request body in a log line.

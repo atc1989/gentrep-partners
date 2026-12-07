@@ -34,10 +34,10 @@ describe("parseHost", () => {
 });
 
 describe("robotsText", () => {
-  test("staging blocks everything and lists no sitemap", () => {
-    expect(robotsText("staging.gentrep.xyz", ["/admin"], "https://x/sitemap.xml")).toBe("User-agent: *\nDisallow: /\n");
+  test("anything not marked indexable blocks everything and lists no sitemap", () => {
+    expect(robotsText(false, ["/admin"], "https://x/sitemap.xml")).toBe("User-agent: *\nDisallow: /\n");
   });
   test("production keeps the usual rules", () => {
-    expect(robotsText("gentrep.xyz", ["/admin", "/auth"], "https://gentrep.xyz/sitemap.xml")).toBe("User-agent: *\nDisallow: /admin\nDisallow: /auth\nSitemap: https://gentrep.xyz/sitemap.xml\n");
+    expect(robotsText(true, ["/admin", "/auth"], "https://gentrepacademy.com/sitemap.xml")).toBe("User-agent: *\nDisallow: /admin\nDisallow: /auth\nSitemap: https://gentrepacademy.com/sitemap.xml\n");
   });
 });

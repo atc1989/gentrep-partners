@@ -20,6 +20,6 @@ export function parseHost(rawHost: string, root: string): HostKind {
   return { kind: "root" };
 }
 
-/** robots.txt body. A staging root (staging.<domain>) is never indexed; everything else lists only what to keep out. */
-export const robotsText = (root: string, disallow: string[], sitemap: string) =>
-  root.toLowerCase().startsWith("staging.") ? "User-agent: *\nDisallow: /\n" : `User-agent: *\n${disallow.map((d) => `Disallow: ${d}\n`).join("")}Sitemap: ${sitemap}\n`;
+/** robots.txt body. Fails closed: only a build that sets NEXT_PUBLIC_INDEXABLE=true (production) is open to search engines; dev, staging and local block everything. */
+export const robotsText = (indexable: boolean, disallow: string[], sitemap: string) =>
+  indexable ? `User-agent: *\n${disallow.map((d) => `Disallow: ${d}\n`).join("")}Sitemap: ${sitemap}\n` : "User-agent: *\nDisallow: /\n";
