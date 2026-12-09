@@ -198,6 +198,9 @@
 /* invite QR page */
 .sk-btn--line { background: transparent; color: var(--ink); border: 1px solid var(--control); }
 .sk-btn--line:hover { background: #ececec; }
+/* "or" between two ways to do the same thing, a hairline each side. */
+.sk-or { display: flex; align-items: center; gap: 12px; }
+.sk-or::before, .sk-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .sky a.sk-btn--line { color: var(--ink); }
 .sk-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .sk-qr { align-self: center; background: #fff; border: 1px solid var(--border); border-radius: var(--radius-field); padding: 8px; max-width: 100%; }

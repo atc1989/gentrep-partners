@@ -1,4 +1,5 @@
 "use client";
+import { GoogleLogo } from "../google-logo";
 import { Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -66,7 +67,7 @@ export function LoginForm({ title, google }: { title: string; google?: boolean }
           {google && GOOGLE_SIGN_IN && (
             <>
               <hr className="cr-divider" />
-              <Button block onClick={() => signInWithGoogle("/admin").catch(() => setError("Google sign-in is not available right now. Use your email and password."))}>Continue with Google</Button>
+              <Button block onClick={() => signInWithGoogle("/admin").catch(() => setError("Google sign-in is not available right now. Use your email and password."))}><GoogleLogo />Continue with Google</Button>
             </>
           )}
         </form>

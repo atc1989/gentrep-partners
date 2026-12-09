@@ -1,4 +1,5 @@
 "use client";
+import { GoogleLogo } from "../google-logo";
 import { cleanText, isEmail, type MemberHome } from "@gs/api/shared";
 import { CircleAlert, LogOut } from "lucide-react";
 import Link from "next/link";
@@ -218,9 +219,11 @@ function SignIn({ site }: { site: SiteData }) {
       </div>
       {error && <SkAlert tone="error">{error}</SkAlert>}
       <SkText label="Email" type="email" autoComplete="email" inputMode="email" value={email} onChange={setEmail} />
-      <button type="submit" className="sk-btn sk-btn--primary sk-btn--block-phone" disabled={busy} aria-busy={busy} style={{ alignSelf: "flex-start" }}>{busy ? "Sending…" : "Send me a link"}</button>
+      {/* Two ways in, so both buttons span the card like the field above and line up; "or" says they are alternatives. */}
+      <button type="submit" className="sk-btn sk-btn--primary sk-btn--block" disabled={busy} aria-busy={busy}>{busy ? "Sending…" : "Send me a link"}</button>
+      {GOOGLE_SIGN_IN && <div className="sk-or sk-small sk-muted">or</div>}
       {GOOGLE_SIGN_IN && (
-        <button type="button" className="sk-btn sk-btn--line sk-btn--block-phone" style={{ alignSelf: "flex-start" }} onClick={() => signInWithGoogle("/my").catch(() => setError("Google sign-in is not available right now. Use your email."))}>Continue with Google</button>
+        <button type="button" className="sk-btn sk-btn--line sk-btn--block" onClick={() => signInWithGoogle("/my").catch(() => setError("Google sign-in is not available right now. Use your email."))}><GoogleLogo />Continue with Google</button>
       )}
       <p className="sk-small sk-muted">Not registered yet? <Link href="/registration">Register with {site.name}</Link>.</p>
     </form>
