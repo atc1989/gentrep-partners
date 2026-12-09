@@ -177,6 +177,9 @@ function SignIn({ site }: { site: SiteData }) {
   const [sent, setSent] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
+  // This page stays put, so drop Google's error from the address: a reload should not show the message again.
+  useEffect(() => { if (googleProblem()) history.replaceState(null, "", location.pathname); }, []);
+
   useEffect(() => {
     if (sent) heading.current?.focus();
   }, [sent]);

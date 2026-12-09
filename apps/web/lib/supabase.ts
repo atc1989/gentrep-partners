@@ -25,14 +25,13 @@ export async function signInWithGoogle(path: "/my" | "/admin") {
 
 let googleReturn: "no_account" | "failed" | null | undefined;
 /**
- * Why a return from Google left nobody signed in, read once per page load (the address is cleaned after).
+ * Why a return from Google left nobody signed in, read once per page load. It never touches the address:
+ * a history change here cancelled the admin's redirect to the sign-in screen and left the loading screen up for good.
  * Google sign-in never makes a new account (sign-ups are off), so "no account yet" is the usual reason.
  */
 export function googleProblem() {
   if (googleReturn !== undefined || typeof location === "undefined") return googleReturn ?? null;
   const p = new URLSearchParams(location.search.slice(1) || location.hash.slice(1));
   googleReturn = !p.get("error") && !p.get("error_code") ? null : p.get("error_code") === "signup_disabled" ? "no_account" : "failed";
-  // After this render: Next's router listens to history changes, and it must not be updated while a component renders.
-  if (googleReturn) setTimeout(() => history.replaceState(null, "", location.pathname), 0);
   return googleReturn;
 }
