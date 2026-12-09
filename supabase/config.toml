@@ -160,7 +160,9 @@ site_url = "http://localhost:3000"
 # The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
 # external_url = ""
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-additional_redirect_urls = ["http://localhost:3000"]
+# Google sign-in returns to the tenant address it started on (sessions are host-only), so the tenant label is a wildcard
+# and the path is fixed. Production lists the same two paths on its own domain (docs/DEPLOY.md).
+additional_redirect_urls = ["http://localhost:3000", "http://*.localhost:3000/my", "http://*.localhost:3000/admin"]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
 jwt_expiry = 900
 # JWT issuer URL. If not set, defaults to auth.external_url.
@@ -319,6 +321,15 @@ max_frequency = "5s"
 # Use an external OAuth provider. The full list of providers are: `apple`, `azure`, `bitbucket`,
 # `discord`, `facebook`, `github`, `gitlab`, `google`, `keycloak`, `linkedin_oidc`, `notion`, `twitch`,
 # `twitter`, `x`, `slack`, `spotify`, `workos`, `zoom`.
+# Google sign-in ("Continue with Google"). Off locally: it needs a Google OAuth client (docs/DEPLOY.md, "Google sign-in").
+# To try it, set enabled = true, export the two variables, and set NEXT_PUBLIC_GOOGLE_SIGN_IN=true for the web app.
+# [auth] enable_signup stays false: Google signs in an account that already exists, it never creates one.
+[auth.external.google]
+enabled = false
+client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+skip_nonce_check = false
+
 [auth.external.apple]
 enabled = false
 client_id = ""

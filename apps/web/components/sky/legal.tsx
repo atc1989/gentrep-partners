@@ -95,6 +95,7 @@ export function PlatformPrivacyDoc() {
         ["Supabase (database, sign-in, file storage)", "All account and site data", "[confirm region before launch]"],
         ["Vercel (hosting)", "Request logs, IP addresses", "[confirm region before launch]"],
         ["Resend (email)", "Your email address and the message", "[confirm region before launch]"],
+        ["Google (only if you choose Continue with Google)", "That you signed in to this service. It tells us your email address", "[confirm region before launch]"],
       ]} />
       <p>These providers act on our instructions under their published agreements. Some are outside the Philippines. We remain responsible for your data wherever it is processed.</p>
       <h2>How long we keep it</h2>
@@ -147,12 +148,13 @@ export function TenantPrivacyDoc({ name, contactEmail, reg }: { name: string; co
       <p>We do not sell your data. We do not use it for a new purpose without telling you first.</p>
       <h2>What the person who invited you can see</h2>
       <p>If you registered through someone&apos;s invite link, that person can see your first name and the date you joined, and how many people joined with their code. They cannot see your email, mobile number, city or anything else you gave.</p>
+      <p>{name} can make the person who invited you one of its administrators. Only then, that person sees the full details you gave, for the people who joined with their own code and nobody else.</p>
       <h2>Who receives it</h2>
-      <p>{name} and the people who work for it. The service providers that store it or send it for us: Supabase (database), Vercel (hosting), Resend (the email with your private link). They act on our instructions, and some are outside the Philippines. {name} remains responsible for your data wherever it is processed.</p>
+      <p>{name} and the people who work for it. The service providers that store it or send it for us: Supabase (database), Vercel (hosting), Resend (the email with your private link). They act on our instructions, and some are outside the Philippines. If you choose to sign in with Google, Google learns that you signed in to this site and tells us your email address; we ask Google for nothing else. {name} remains responsible for your data wherever it is processed.</p>
       <h2>How long it is kept</h2>
       <p>Until you ask {name} to remove it, or {name} deletes it. [{name} sets a retention period.]</p>
       <h2>How it is protected</h2>
-      <p>Your details are kept apart from other sites&apos; data by the database itself, and can be read only by {name}&apos;s administrator. If a breach puts you at risk, you and the National Privacy Commission will be told within the time the law sets.</p>
+      <p>Your details are kept apart from other sites&apos; data by the database itself, and can be read only by {name}&apos;s administrators. If a breach puts you at risk, you and the National Privacy Commission will be told within the time the law sets.</p>
       <h2>Your rights</h2>
       <p>You have the right to:</p>
       <ul>{RIGHTS.map((r) => <li key={r}>{r}</li>)}</ul>

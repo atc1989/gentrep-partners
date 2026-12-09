@@ -19,7 +19,8 @@ export function userClient(token: string) {
 }
 export type Db = ReturnType<typeof userClient>;
 
-/** Service-role client for Auth admin calls only: create a sign-up link, set pending metadata, make the first super admin. */
+/** Service-role client for Auth admin calls only: create a sign-up link, set pending metadata, make the first super admin,
+ * and the sign-in account of a registrant the owner adds as a staff admin. */
 export function serviceClient() {
   if (!env.SUPABASE_SECRET_KEY) throw status(503, { error: "Sign-up is not set up yet." });
   return createClient(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, noSession);
@@ -38,6 +39,8 @@ export function must<T>(result: { data: unknown; error: PostgrestError | null })
       throw status(400, { error: error.message });
     case "GS404":
       throw status(404, { error: error.message });
+    case "GS409":
+      throw status(409, { error: error.message });
     case "PGRST116":
       throw status(404, { error: "Not found." });
     case "23505":

@@ -834,3 +834,168 @@ describe("member dashboard (a registrant who signed in)", () => {
     expect(await week("2026-11-29T15:59:00Z")).toBe("2026-11-23");
   });
 });
+
+describe("team: one owner, and staff admins who see only the people they invited", () => {
+  type T = Awaited<ReturnType<typeof mkTenant>>;
+  /** A registrant with a confirmed sign-in account, the way the emailed link or Google leaves one. */
+  async function person(t: T, email = `${uniq("s")}@example.test`, extra: Record<string, unknown> = {}, confirmed = true) {
+    await register(t.slug, email, undefined, extra);
+    const [u] = await root(`insert into auth.users (email, email_confirmed_at) values ($1, $2) returning id`, [email, confirmed ? new Date().toISOString() : null]);
+    return { email, user: u.id as string, claims: { sub: u.id } as Claims, ...(await codeOf(t.id, email)) };
+  }
+  /** A site with a staff admin who invited two people; one of those invited a third; one person came on their own. */
+  async function team() {
+    const t = await mkTenant();
+    const staff = await person(t);
+    const tag = uniq("i");
+    await register(t.slug, `${tag}-one@example.test`, undefined, { ref_code: String(staff.member_code) });
+    await register(t.slug, `${tag}-two@example.test`, undefined, { ref_code: String(staff.member_code) });
+    const one = await codeOf(t.id, `${tag}-one@example.test`);
+    await register(t.slug, `${tag}-deep@example.test`, undefined, { ref_code: String(one.member_code) });
+    await register(t.slug, `${tag}-alone@example.test`);
+    const added = await rpc(t.claims, "add_team_admin", [staff.email]);
+    if (added.code) throw new Error(`add_team_admin failed: ${added.message}`);
+    return { t, staff, mine: [`${tag}-one@example.test`, `${tag}-two@example.test`], one };
+  }
+  const emails = (v: any) => (v.rows ?? v).map((r: any) => r.email).sort();
+
+  test("the owner adds a registrant by email: both roles show in whoami and the team list, and the log has no personal data", async () => {
+    const { t, staff } = await team();
+    expect((await rpc(t.claims, "whoami")).rows[0].v.tenant).toMatchObject({ slug: t.slug, role: "owner" });
+    expect((await rpc(staff.claims, "whoami")).rows[0].v.tenant).toMatchObject({ slug: t.slug, role: "admin" });
+    const list = (await rpc(t.claims, "list_team")).rows[0].v;
+    expect(list.map((r: any) => [r.role, r.email, r.invited])).toEqual([["owner", expect.stringContaining("@"), 0], ["admin", staff.email, 2]]);
+    expect(list[1]).toMatchObject({ user_id: staff.user, full_name: "Maria Santos", member_code: staff.member_code });
+    const log = await root(`select target_id, detail from public.audit_log where tenant_id = $1 and action = 'admin_added'`, [t.id]);
+    expect(log).toEqual([{ target_id: staff.user, detail: {} }]);
+  });
+
+  test("a staff admin lists and exports only the people who joined with their own code, with full details", async () => {
+    const { t, staff, mine, one } = await team();
+    const v = (await rpc(staff.claims, "list_registrations")).rows[0].v;
+    expect(v.total).toBe(2);
+    expect(emails(v)).toEqual(mine);
+    expect(v.rows[0]).toMatchObject({ mobile: "+639171234567", city: "Davao City", referred_by_code: staff.member_code });
+    expect(emails((await rpc(staff.claims, "list_registrations", [null, "one@"])).rows[0].v)).toEqual([mine[0]]);
+    expect((await rpc(staff.claims, "list_registrations", [null, "alone@"])).rows[0].v.total).toBe(0);
+    // Asking for another person's invitees, or naming the tenant, opens nothing more.
+    expect((await rpc(staff.claims, "list_registrations", [null, null, 1, one.member_code])).rows[0].v.total).toBe(0);
+    expect((await rpc(staff.claims, "list_registrations", [t.id])).code).toBe("42501");
+    expect(emails((await rpc(staff.claims, "export_registrations")).rows[0].v)).toEqual(mine);
+    expect(await root(`select detail from public.audit_log where tenant_id = $1 and action = 'registrations_exported'`, [t.id])).toEqual([{ detail: { rows: 2 } }]);
+    // The owner still sees everyone: the owner's own record is not there, so 5 people.
+    expect((await rpc(t.claims, "list_registrations")).rows[0].v.total).toBe(5);
+  });
+
+  test("direct reads follow the same rule: a staff admin reads their invitees and their own admin row, nothing else", async () => {
+    const { staff, mine } = await team();
+    const sel = async (sql: string) => (await run("authenticated", staff.claims, sql)).rows;
+    expect(emails(await sel(`select email from public.registrations`))).toEqual(mine);
+    expect((await sel(`select user_id from public.tenant_admins`)).map((r) => r.user_id)).toEqual([staff.user]);
+    for (const table of ["tenants", "site_settings", "audit_log", "support_access"]) expect(await sel(`select * from public.${table}`)).toEqual([]);
+  });
+
+  test("the owner reads the whole team row set; another site's owner reads none of it", async () => {
+    const { t, staff } = await team();
+    const other = await mkTenant();
+    expect((await run("authenticated", t.claims, `select user_id from public.tenant_admins`)).rows.map((r) => r.user_id).sort()).toEqual([t.user, staff.user].sort());
+    expect((await run("authenticated", other.claims, `select user_id from public.tenant_admins`)).rows.map((r) => r.user_id)).toEqual([other.user]);
+    expect((await rpc(other.claims, "list_team")).rows[0].v).toHaveLength(1);
+  });
+
+  test("a staff admin can change nothing and manage nobody", async () => {
+    const { t, staff, one } = await team();
+    for (const [fn, args] of [
+      ["save_site", [null, { brand_color: "#000000" }]], ["update_tenant_name", [null, "Taken Over"]], ["get_admin_site", []],
+      ["delete_registration", [one.id]], ["list_my_audit", []], ["list_team", []],
+      ["add_team_admin", [staff.email]], ["remove_team_admin", [t.user]], ["remove_team_admin", [staff.user]],
+    ] as const) {
+      expect((await rpc(staff.claims, fn, [...args])).code).toBe("42501");
+    }
+    expect((await run("authenticated", staff.claims, `insert into storage.objects (bucket_id, name) values ('brand', $1)`, [`${t.id}/${crypto.randomUUID()}.png`])).code).toBe("42501");
+    expect((await root(`select count(*)::int as n from public.registrations where id = $1`, [one.id]))[0].n).toBe(1);
+  });
+
+  test("adding is refused for a stranger's email, a person with no confirmed account, and an account that is already an admin", async () => {
+    const t = await mkTenant();
+    const other = await mkTenant();
+    expect((await rpc(t.claims, "add_team_admin", ["nobody@example.test"])).code).toBe("P0001");
+    const noAccount = `${uniq("n")}@example.test`;
+    await register(t.slug, noAccount);
+    expect((await rpc(t.claims, "add_team_admin", [noAccount])).code).toBe("GS409");
+    const half = await person(t, undefined, {}, false);
+    expect((await rpc(t.claims, "add_team_admin", [half.email])).code).toBe("GS409");
+
+    // A person registered on the other site only: this owner cannot reach them, and that owner cannot add them here.
+    const theirs = await person(other);
+    expect((await rpc(t.claims, "add_team_admin", [theirs.email])).code).toBe("P0001");
+    expect(await root(`select 1 from public.tenant_admins where user_id = $1`, [theirs.user])).toEqual([]);
+
+    // One site per account: another site's owner, or this site's own owner or staff, cannot be added again.
+    const [{ email: otherOwner }] = await root(`select email from auth.users where id = $1`, [other.user]);
+    await register(t.slug, otherOwner);
+    const taken = await rpc(t.claims, "add_team_admin", [otherOwner]);
+    expect([taken.code, taken.message]).toEqual(["P0001", "That account is already a site admin, so it cannot be added."]);
+    const staff = await person(t);
+    expect((await rpc(t.claims, "add_team_admin", [` ${staff.email.toUpperCase()} `])).code).toBeUndefined(); // typed loosely
+    expect((await rpc(t.claims, "add_team_admin", [staff.email])).message).toBe(taken.message);
+    expect((await rpc({ sub: await mkUser() }, "add_team_admin", [staff.email])).code).toBe("42501");
+    expect((await rpc(null, "add_team_admin", [staff.email])).code).toBe("42501");
+  });
+
+  test("removing: only the site's own owner, only staff; the person loses the view at once and it is logged", async () => {
+    const { t, staff } = await team();
+    const other = await mkTenant();
+    expect((await rpc(other.claims, "remove_team_admin", [staff.user])).code).toBe("GS404");
+    expect((await rpc(t.claims, "remove_team_admin", [t.user])).code).toBe("GS404"); // the owner cannot remove themself
+    expect((await rpc(staff.claims, "list_registrations")).rows[0].v.total).toBe(2);
+    expect((await rpc(t.claims, "remove_team_admin", [staff.user])).code).toBeUndefined();
+    expect((await rpc(staff.claims, "list_registrations")).code).toBe("42501");
+    expect((await run("authenticated", staff.claims, `select email from public.registrations`)).rows).toEqual([]);
+    expect((await rpc(staff.claims, "whoami")).rows[0].v.tenant).toBeNull();
+    expect(await root(`select target_id from public.audit_log where tenant_id = $1 and action = 'admin_removed'`, [t.id])).toEqual([{ target_id: staff.user }]);
+    expect((await rpc(staff.claims, "member_home", [t.slug])).code).toBeUndefined(); // still a member
+  });
+
+  test("deleting a staff admin's registration ends their admin role; a suspended site locks them out", async () => {
+    const { t, staff } = await team();
+    const p = await mkPlatform();
+    await rpc(p.aal2, "platform_set_status", [t.id, "suspended"]);
+    expect((await rpc(staff.claims, "list_registrations")).message).toBe("site_suspended");
+    expect((await run("authenticated", staff.claims, `select email from public.registrations`)).rows).toEqual([]);
+    await rpc(p.aal2, "platform_set_status", [t.id, "active"]);
+    expect((await rpc(staff.claims, "delete_my_registration", [t.slug])).rows[0].v).toEqual({ remove_account: true });
+    expect(await root(`select 1 from public.tenant_admins where user_id = $1`, [staff.user])).toEqual([]);
+  });
+
+  test("the platform still sees each site once, with its owner", async () => {
+    const { t } = await team();
+    const p = await mkPlatform();
+    const [{ email: owner }] = await root(`select email from auth.users where id = $1`, [t.user]);
+    const v = (await rpc(p.aal2, "platform_list_tenants", [t.slug])).rows[0].v;
+    expect([v.total, v.rows.length, v.rows[0].admin_email]).toEqual([1, 1, owner]);
+    expect((await rpc(p.aal2, "platform_get_tenant", [t.id])).rows[0].v.admin_email).toBe(owner);
+  });
+
+  test("the table itself keeps one owner per site and ties every staff admin to a registration", async () => {
+    const { t } = await team();
+    const u = await mkUser();
+    const ins = (sql: string) => db.query(sql, [u, t.id]).then(() => "ok", (e) => (e as { code: string }).code);
+    expect(await ins(`insert into public.tenant_admins (user_id, tenant_id, full_name) values ($1, $2, 'Second Owner')`)).toBe("23505");
+    expect(await ins(`insert into public.tenant_admins (user_id, tenant_id, full_name, role) values ($1, $2, 'No Scope', 'admin')`)).toBe("23514");
+    expect(await ins(`insert into public.tenant_admins (user_id, tenant_id, full_name, role) values ($1, $2, 'Boss Two', 'boss')`)).toBe("23514");
+  });
+
+  test("the team functions are for signed-in callers only", async () => {
+    const rows = await root(`
+      select p.proname, has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as authed
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in ('public', 'app') and p.proname in ('list_team', 'add_team_admin', 'remove_team_admin', 'my_scope') order by 1`);
+    expect(rows).toEqual([
+      { proname: "add_team_admin", anon: false, authed: true },
+      { proname: "list_team", anon: false, authed: true },
+      { proname: "my_scope", anon: false, authed: true }, // a policy calls it, like app.my_tenant()
+      { proname: "remove_team_admin", anon: false, authed: true },
+    ]);
+  });
+});

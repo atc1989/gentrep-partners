@@ -664,4 +664,44 @@ describe("member dashboard", () => {
     expect(JSON.stringify((await api("GET", `/public/sites/${t.slug}`)).data)).not.toContain("Open house");
     expect((await api("PUT", "/admin/site", { token: t.token, body: { ...settings, member_note: "x".repeat(201) } })).status).toBe(422);
   });
+
+  test("the owner adds a registrant as a staff admin: they sign in and see only the people they invited", async () => {
+    const t = await signUpTenant("team");
+    const other = await signUpTenant("team-other");
+    const staff = newEmail("staff");
+    await register(t.slug, staff);
+    await register(t.slug, newEmail("alone"));
+
+    // Only the owner, only a registrant of their own site. The stranger's address makes no account.
+    expect((await api("POST", "/admin/team", { token: other.token, body: { email: staff } })).status).toBe(400);
+    expect((await api("POST", "/admin/team", { token: t.token, body: { email: "stranger@example.test" } })).status).toBe(400);
+    expect((await api("POST", "/admin/team", { token: t.token, body: { email: staff, role: "owner" } })).status).toBe(422);
+    // The person has never signed in: the account is made for them, with nothing but their email on it.
+    expect((await api("POST", "/admin/team", { token: t.token, body: { email: staff } })).status).toBe(200);
+    expect((await api("POST", "/admin/team", { token: t.token, body: { email: staff } })).status).toBe(400);
+    const team = (await api("GET", "/admin/team", { token: t.token })).data;
+    expect(team.map((m: any) => [m.role, m.email])).toEqual([["owner", t.email], ["admin", staff]]);
+
+    const code = team[1].member_code;
+    const invited = newEmail("invited");
+    await register(t.slug, invited, { ref_code: String(code) });
+    const s = await signInMember(t.slug, staff);
+    expect((await api("GET", "/me", { token: s.token })).data.tenant).toMatchObject({ slug: t.slug, role: "admin" });
+    const list = (await api("GET", "/admin/registrations", { token: s.token })).data;
+    expect(list.rows.map((r: any) => r.email)).toEqual([invited]);
+    const csv = await api("GET", "/admin/registrations-export", { token: s.token });
+    expect(csv.text).toContain(invited);
+    expect(csv.text).not.toContain("alone");
+    for (const [method, path, body] of [
+      ["GET", "/admin/site"], ["GET", "/admin/audit"], ["GET", "/admin/team"], ["PATCH", "/admin/account", { name: "Mine Now" }],
+      ["POST", "/admin/team", { email: invited }], ["DELETE", `/admin/team/${team[0].user_id}`], ["DELETE", `/admin/registrations/${list.rows[0].id}`],
+    ] as const) {
+      expect((await api(method, path, { token: s.token, body })).status).toBe(403);
+    }
+
+    expect((await api("DELETE", `/admin/team/${team[1].user_id}`, { token: other.token })).status).toBe(404);
+    expect((await api("DELETE", `/admin/team/${team[1].user_id}`, { token: t.token })).status).toBe(200);
+    expect((await api("GET", "/admin/registrations", { token: s.token })).status).toBe(403);
+    expect((await api("GET", `/member/${t.slug}`, { token: s.token })).status).toBe(200);
+  });
 });

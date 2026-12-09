@@ -1,6 +1,6 @@
 // Pure helpers used by both the API and the web app. No env, no I/O, no framework imports.
 
-export const NOTICE_VERSION = "2026-11-28-draft"; // bumped: members can sign in, and the person who invited you sees your first name
+export const NOTICE_VERSION = "2026-12-10-draft"; // bumped: an inviter the site makes an admin sees their invitees' full details; Google sign-in
 export const PASSWORD_MIN = 15; // playbook: 02 - Auth and Roles (password is the only proof for tenant admins)
 export const PASSWORD_MAX = 200;
 
@@ -183,9 +183,13 @@ export type Me = {
   user_id: string;
   aal: "aal1" | "aal2";
   platform_admin: boolean;
-  tenant: TenantBrief | null;
+  /** role: "owner" runs the site; "admin" is staff who see only the people they invited. */
+  tenant: (TenantBrief & { role: TeamRole }) | null;
   pending: { slug: string; name: string; admin_name: string } | null;
 };
+export type TeamRole = "owner" | "admin";
+/** One row of a site's team. member_code and invited are for staff admins (the owner has no invite scope). */
+export type TeamMember = { user_id: string; full_name: string; email: string; role: TeamRole; member_code: number | null; invited: number; created_at: string };
 export type AdminSite = { tenant: TenantBrief; settings: SiteSettings };
 export type Registration = {
   id: string;

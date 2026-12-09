@@ -11,7 +11,8 @@ One page, written before the first migration was applied (playbook: 04 - Threat 
 ## Actors
 - **Outsider**: no account. May flood forms, enumerate, try injection.
 - **Registrant** (member): gives details; may sign in with an emailed link to see and correct their own page.
-- **Tenant admin**: trusted with their own tenant. May try to read or change another tenant.
+- **Tenant admin (owner)**: the person who opened the site. Trusted with their own tenant. May try to read or change another tenant.
+- **Staff admin**: a registrant the owner added by email. Sees the people who joined with their own invite code, changes nothing. May try to see the rest of the tenant.
 - **Super admin**: sees all tenants. The most dangerous account.
 - **Compromised account**: a valid session in the wrong hands.
 
@@ -56,8 +57,19 @@ browser -> web (Next) -> API (Elysia) -> Supabase (SQL functions + RLS); browser
 | T33 | A half-made account (someone started a tenant sign-up with the victim's email and chose its password, never confirmed) is turned into a session for the real owner | The API refuses to send a sign-in link when the account's email is not confirmed | `public.ts` `sendMemberLink`; `app.test.ts` "a half-made account is never turned into a session" |
 | T34 | An erased person's email stays in the login system | After `delete_my_registration`, the API removes the sign-in account if no other registration, no site admin role and no platform role uses it | `routes/member.ts`; `app.test.ts` "a member erases their record" |
 | T35 | The permanent invite link (T24) opens personal details | It does not: it still shows only the QR and the count. Details need a fresh one-hour, one-use sign-in link | `get_member_card`; `app.test.ts` "private link" |
+| T36 | A staff admin reads people they did not invite, or changes the site | `app.my_tenant()` answers for the owner only, so every older policy and function refuses staff by default. The one door is `app.my_scope()` (their own registration id, from the membership row): the registrations policy, the list and the export filter on `referred_by` = that id. Direct invites only | `20261210000001_team_admins.sql`; `db.test.ts` "team"; `app.test.ts` "the owner adds a registrant" |
+| T37 | Someone makes themself, or a stranger, an admin | Only the owner (`app.require_tenant`), only an email registered on their own site, one site per account, at most 25, logged without personal data. No role in any body schema; the table has no client write grant. Removing is owner only, staff only; deleting the registration ends the role (cascade) | `add_team_admin`, `remove_team_admin`; `db.test.ts` "adding is refused", "removing" |
+| T38 | The add-admin form used to create accounts or probe who has one | The API creates the sign-in account only after the database has answered that the caller is the owner and the email is one of their own registrants (GS409). The account has an email and nothing else: no password, no role. A stranger's email creates nothing | `routes/admin.ts`; `app.test.ts` "the owner adds a registrant" |
+| T39 | Google sign-in becomes a second way to create an account or gain a role | Sign-ups stay off (`[auth] enable_signup = false`): a Google address with no account gets no user and no session. Role and tenant come from the tables by user id, never from Google data. A Google session is `aal1`, so the platform functions still refuse it | `config.toml`; `app.require_platform`; `lib/supabase.ts`. Not tested against real Google (see gaps) |
+| T40 | The Google return is hijacked (redirect to another site, code replay) | PKCE: only the browser that started the sign-in can swap the code. `redirectTo` is this host plus a fixed path (`/my` or `/admin`), and Supabase accepts only those two paths on our own domain | `lib/supabase.ts`; `docs/DEPLOY.md` "Google sign-in" |
+| T41 | The person who invited you sees your full details because the site made them an admin | Said in the privacy notice (version `2026-12-10-draft`). Only the owner can do it, it is logged, and the scope is direct invitees | `legal.tsx`; `add_team_admin` |
 
 ## Known gaps (accepted)
+- Google sign-in was not run end to end: it needs a real Google client. Checked in a browser: the button sends `provider=google`, a PKCE challenge and a same-host `/my` or `/admin` return; a return with `signup_disabled` shows a plain message and signs nobody in. Whether Supabase links a Google identity only when Google says the email is verified was not checked.
+- The Supabase redirect list uses a wildcard for the tenant label (`https://*.domain/my`, `/admin`), against the playbook's "exact URLs in production": a sign-in has to return to the tenant address it started on, because sessions are host-only. Every tenant address serves only our own pages.
+- A person who registered under an earlier notice was told their inviter sees first name and date only. If the owner makes that inviter an admin, the inviter sees their full details. Ask the DPO before using staff admins on a site with earlier registrants.
+- A person added as a staff admin is not emailed about it. The owner tells them; they sign in with the emailed link at `/my`, or Google, then open `/admin`.
+- Someone who starts a tenant sign-up with a victim's email leaves pending site details on that account. If the victim later signs in with Google, the unconfirmed password is dropped by Supabase and the victim is offered that pending site. The attacker gains nothing.
 - A member's session lasts until they sign out (a short access token that refreshes). There is no inactivity timeout (a paid Supabase setting). A stolen unlocked phone can open that person's page, edit it, or delete it.
 - The sign-in request does its work after answering, so a known and an unknown address take the same time; a failed send is logged, not shown.
 - Members who registered before the QR migration have no link hash and cannot ask for a sign-in link until they register again.
@@ -73,4 +85,4 @@ browser -> web (Next) -> API (Elysia) -> Supabase (SQL functions + RLS); browser
 - Registrant data is kept until deleted: the tenant sets retention.
 - A private invite link stays valid until `LINK_SECRET` changes (T24): there is no per-person revoke. Fix: store a rotation counter per person.
 - The invite email is a plain-text message through Resend (a processor); a person's link is in it. See docs/DEPLOY.md.
-- The browser screens were checked by code review and a production build only, not in a browser (see the hand-over note).
+- The browser screens before 2026-12-10 were checked by code review and a production build only, not in a browser (see the hand-over note). The team and Google screens were checked in a browser on the offline test double.

@@ -3,16 +3,22 @@ import { Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { getSupabase } from "@/lib/supabase";
+import { GOOGLE_SIGN_IN } from "@/lib/config";
+import { getSupabase, signInWithGoogle } from "@/lib/supabase";
 import { Alert, Button, Field, PageTitle } from "../crm";
 
 const REASONS: Record<string, string> = {
   not_platform: "This sign-in is for the platform team. Use your own site's address to sign in.",
-  wrong_site: "That account belongs to a different site. Use the address of your own site.",
+  wrong_site: "That account is not an admin of this site. Use the address of your own site, or ask the site owner to add you.",
+  google_no_account: "There is no account for that Google address yet. If the site owner added you as an admin, use the email you registered with.",
+  google_failed: "Google sign-in did not finish. Try again.",
 };
 
-/** Email and password for both admin areas. A wrong email and a wrong password get the same sentence. */
-export function LoginForm({ title }: { title: string }) {
+/**
+ * Email and password for both admin areas. A wrong email and a wrong password get the same sentence.
+ * `google` adds the Google button (a tenant's admin screen only: the platform team signs in with a password and a code).
+ */
+export function LoginForm({ title, google }: { title: string; google?: boolean }) {
   const router = useRouter();
   const reason = REASONS[useSearchParams().get("reason") ?? ""];
   const [email, setEmail] = useState("");
@@ -57,6 +63,12 @@ export function LoginForm({ title }: { title: string }) {
             )}
           </Field>
           <Button type="submit" variant="primary" block busy={busy}>Sign in</Button>
+          {google && GOOGLE_SIGN_IN && (
+            <>
+              <hr className="cr-divider" />
+              <Button block onClick={() => signInWithGoogle("/admin").catch(() => setError("Google sign-in is not available right now. Use your email and password."))}>Continue with Google</Button>
+            </>
+          )}
         </form>
       </div>
     </div>

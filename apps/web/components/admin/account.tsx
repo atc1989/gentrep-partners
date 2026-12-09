@@ -1,13 +1,13 @@
 "use client";
 import { ACTOR, describe } from "@/lib/audit";
-import { PASSWORD_MAX, PASSWORD_MIN } from "@gs/api/shared";
+import { PASSWORD_MAX, PASSWORD_MIN, isEmail, type TeamMember } from "@gs/api/shared";
 import { useState, type FormEvent } from "react";
 import { api, call, messageOf } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { useLoad } from "@/lib/hooks";
 import { getSupabase } from "@/lib/supabase";
 import { useUrlParams } from "@/lib/url-state";
-import { Button, Empty, LoadView, TextField, useToast } from "../crm";
+import { Button, CellStack, ConfirmDialog, Empty, LoadView, TextField, useToast } from "../crm";
 
 export function PasswordForm() {
   const [password, setPassword] = useState("");
@@ -116,5 +116,98 @@ export function ActivityList() {
         )
       }
     </LoadView>
+  );
+}
+
+/**
+ * The site's team, for the owner. A staff admin is a person who registered on this site; they see only the people
+ * who joined with their own invite code. Adding and removing are checked and logged by the database.
+ */
+export function TeamPanel() {
+  const state = useLoad(() => call(api.admin.team.get()), []);
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [leaving, setLeaving] = useState<TeamMember | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const toast = useToast();
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    const address = email.trim().toLowerCase();
+    if (!isEmail(address)) return setError("Enter the email the person registered with, like name@example.com.");
+    setBusy(true);
+    setError(null);
+    try {
+      await call(api.admin.team.post({ email: address }));
+      setEmail("");
+      toast("Admin added.");
+      state.reload();
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!leaving) return;
+    setBusy(true);
+    setRemoveError(null);
+    try {
+      await call(api.admin.team({ id: leaving.user_id }).delete());
+      setLeaving(null);
+      toast("Admin removed.");
+      state.reload();
+    } catch (err) {
+      setRemoveError(messageOf(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const role = (m: TeamMember) => (m.role === "owner" ? "Owner" : "Admin");
+  const sees = (m: TeamMember) => (m.role === "owner" ? "Everyone" : `${m.invited} invited with #${m.member_code}`);
+  return (
+    <div className="cr-section">
+      <LoadView state={state}>
+        {(team) => (
+          <>
+            <div className="hidden md:block cr-tablewrap">
+              <table className="cr-table">
+                <thead><tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col">Sees</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                  {team.map((m) => (
+                    <tr key={m.user_id}>
+                      <td><CellStack title={m.full_name} sub={m.email} /></td>
+                      <td>{role(m)}</td>
+                      <td className="tnum">{sees(m)}</td>
+                      <td style={{ textAlign: "right" }}>{m.role === "admin" && <Button small onClick={() => setLeaving(m)}>Remove</Button>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="md:hidden cr-cards">
+              {team.map((m) => (
+                <div key={m.user_id} className="cr-rowcard">
+                  <span className="cr-rowcard__top"><strong>{m.full_name}</strong><span className="cr-muted" style={{ fontSize: 13 }}>{role(m)}</span></span>
+                  <span className="cr-muted" style={{ fontSize: 13 }}>{m.email}</span>
+                  <span className="cr-muted tnum" style={{ fontSize: 13 }}>Sees: {sees(m)}</span>
+                  {m.role === "admin" && <div><Button small onClick={() => setLeaving(m)}>Remove</Button></div>}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </LoadView>
+      <form className="cr-section" onSubmit={add} noValidate>
+        <TextField label="Add an admin by email" type="email" autoComplete="off" hint="The person must have registered on your site. They sign in with that email and see only the people who joined with their own invite code." error={error} value={email} onChange={setEmail} />
+        <div><Button type="submit" variant="primary" busy={busy && !leaving}>Add admin</Button></div>
+      </form>
+      <ConfirmDialog open={leaving !== null} title="Remove this admin?" confirmLabel="Remove admin" busy={busy} error={removeError} onConfirm={remove} onCancel={() => { setLeaving(null); setRemoveError(null); }}>
+        <p>{leaving?.full_name} will no longer see the people they invited in the admin. They stay registered, and you can add them again. The removal is logged.</p>
+      </ConfirmDialog>
+    </div>
   );
 }

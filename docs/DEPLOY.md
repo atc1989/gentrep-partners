@@ -74,6 +74,20 @@ Do **not** set `API_ORIGIN` on Vercel (local only). `NEXT_PUBLIC_*` is baked int
 - Restore a backup once and record the time (playbook: 07 - Incident Response). Fill in the incident page (DPO contact, NPC reporting link).
 - Production Supabase project created (paid plan: leaked-password protection, inactivity timeout, backups), its own keys, migrations applied by the owner. Never from an agent.
 
+## Google sign-in (Owner, optional; the button is hidden until this is done)
+
+"Continue with Google" on a tenant's admin sign-in and on the member sign-in (`/my`). Google proves who the person is; what they may see still comes from the database. It signs in an account that already exists and never creates one: public sign-up stays OFF.
+
+1. **Google Cloud console** -> Google Auth Platform: one OAuth client (type Web) **per environment**. Scopes: the defaults (`openid`, email, profile), nothing added. Authorized redirect URI: exactly `https://<project-ref>.supabase.co/auth/v1/callback`. Authorized JavaScript origins: the environment's own domain only (no `localhost` on the production client).
+2. **Supabase** -> Authentication -> Sign In / Providers -> Google: enable, paste the client ID and secret. "Skip nonce check" stays off. "Allow new users to sign up" stays OFF. Manual linking stays off.
+3. **Supabase** -> Authentication -> URL Configuration -> Redirect URLs: add exactly `https://*.gentrepacademy.com/my` and `https://*.gentrepacademy.com/admin` (dev: the same two on `gentrep.xyz`). The tenant label must be a wildcard because the sign-in returns to the tenant address it started on (sessions are host-only); the path is fixed.
+4. **Supabase** -> Authentication -> Emails: turn on the "identity linked" and "identity unlinked" security emails.
+5. **Vercel**: `NEXT_PUBLIC_GOOGLE_SIGN_IN=true` on the web service, then redeploy (it is baked into the build).
+6. Check on the deployed site, with a real Google account: an owner signs in with Google at `slug.domain/admin/login`; a registrant who has used the emailed link once signs in with Google at `/my`; a Google account that never registered gets "There is no sign-in for that Google address yet" and no account is created (Authentication -> Users). **This round trip was not run by the agent: it needs a real Google client.**
+7. Add Google to the processor register, and have the privacy notice change (version `2026-12-10-draft`) reviewed with the rest of the notice.
+
+The consent screen shows `<project-ref>.supabase.co` unless the project has a custom auth domain (a paid add-on).
+
 ## Production variables (fill-in block)
 
 Vercel -> Settings -> Environment Variables, **Production only** (untick Preview and Development). Replace every `<...>`. Real values stay in the password manager: never in chat, this file or the repo. Do this only after staging runs from `sandbox` (section 3, step 4).
@@ -85,6 +99,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<sb_publishable_... of the PRODUCTION proje
 NEXT_PUBLIC_API_URL=/api
 NEXT_PUBLIC_ROOT_DOMAIN=gentrepacademy.com
 NEXT_PUBLIC_INDEXABLE=true               # production only; dev leaves it unset
+NEXT_PUBLIC_GOOGLE_SIGN_IN=              # true only after "Google sign-in" above is done
 NEXT_PUBLIC_LEGAL_DRAFT=true            # false only after the terms and privacy notice are reviewed
 NEXT_PUBLIC_OPERATOR_NAME=<legal entity name>
 NEXT_PUBLIC_OPERATOR_ADDRESS=<legal entity address>

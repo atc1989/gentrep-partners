@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useId, useState, type ReactNode } from "react";
 import { api, call, messageOf } from "@/lib/api";
-import { getSupabase } from "@/lib/supabase";
+import { getSupabase, googleProblem } from "@/lib/supabase";
 import { Alert, Button, Skeleton, SkeletonRows, ToastProvider } from "../crm";
 
 export type Area = { kind: "platform" } | { kind: "tenant"; slug: string };
@@ -19,7 +19,7 @@ export const useAdmin = () => {
 
 type Phase = { name: "loading" } | { name: "ready"; me: Me; email: string } | { name: "blocked"; title: string; body: string } | { name: "error"; message: string };
 
-const NAV: Record<Area["kind"], { href: string; label: string; icon: LucideIcon; exact?: boolean }[]> = {
+const NAV: Record<Area["kind"] | "staff", { href: string; label: string; icon: LucideIcon; exact?: boolean }[]> = {
   platform: [
     { href: "/admin", label: "Tenants", icon: Building2, exact: true },
     { href: "/admin/reserved", label: "Reserved", icon: ListChecks },
@@ -30,6 +30,11 @@ const NAV: Record<Area["kind"], { href: string; label: string; icon: LucideIcon;
   tenant: [
     { href: "/admin", label: "Registrations", icon: Users, exact: true },
     { href: "/admin/site", label: "Site", icon: Building2 },
+    { href: "/admin/account", label: "Account", icon: Settings },
+  ],
+  // A staff admin: the people they invited, and their own account. The API refuses the rest whatever the menu shows.
+  staff: [
+    { href: "/admin", label: "My invites", icon: Users, exact: true },
     { href: "/admin/account", label: "Account", icon: Settings },
   ],
 };
@@ -76,7 +81,10 @@ export function AdminApp({ area, children }: { area: Area; children: ReactNode }
     (async () => {
       const sb = getSupabase();
       const { data } = await sb.auth.getSession();
-      if (!data.session) return router.replace("/admin/login");
+      if (!data.session) {
+        const problem = googleProblem(); // back from Google with nobody signed in: say why on the sign-in screen
+        return router.replace(problem ? `/admin/login?reason=google_${problem}` : "/admin/login");
+      }
       let me: Me;
       try {
         me = (await call(api.me.get())) as Me;
@@ -141,7 +149,8 @@ export function AdminApp({ area, children }: { area: Area; children: ReactNode }
     );
   }
 
-  const nav = NAV[area.kind];
+  const staff = area.kind === "tenant" && phase.me.tenant?.role === "admin";
+  const nav = NAV[staff ? "staff" : area.kind];
   const active = (n: (typeof nav)[number]) => (n.exact ? pathname === n.href : pathname === n.href || pathname.startsWith(`${n.href}/`));
   const contextName = area.kind === "platform" ? "Platform" : phase.me.tenant?.name ?? "";
   return (
@@ -150,7 +159,7 @@ export function AdminApp({ area, children }: { area: Area; children: ReactNode }
       <div className="cr-shell">
         <header className="cr-top">
           <span className="cr-top__title">Gentrep <span className="cr-muted" style={{ fontWeight: 400 }}>· {contextName}</span></span>
-          <AccountMenu email={phase.email} role={area.kind === "platform" ? "Super admin" : "Site admin"} onSignOut={signOut} />
+          <AccountMenu email={phase.email} role={area.kind === "platform" ? "Super admin" : staff ? "Admin, own invites" : "Site owner"} onSignOut={signOut} />
         </header>
         <nav className="cr-side" aria-label="Main">
           {nav.map((n) => (

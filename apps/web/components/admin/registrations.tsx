@@ -36,12 +36,13 @@ function InviteBlock({ code, name, onShowInvited }: { code: number; name: string
  * or a shared link shows the same view. The list is paged on the server (25 a time). A row opens a side panel that
  * holds every action. `canFilterByCode` is for the view whose endpoint takes a code (the tenant's own admin).
  */
-export function RegistrationsView({ load, onDelete, exportPath, canFilterByCode, cacheKey = "own" }: {
+export function RegistrationsView({ load, onDelete, exportPath, canFilterByCode, cacheKey = "own", emptyText = "No registrations yet. They appear here as people register on your page." }: {
   load: (q: string, page: number, ref?: number) => Promise<Paged<Registration>>;
   onDelete?: (id: string) => Promise<unknown>;
   exportPath?: string;
   canFilterByCode?: boolean;
   cacheKey?: string;
+  emptyText?: string;
 }) {
   const url = useUrlParams();
   const page = Math.max(1, Number(url.get("page")) || 1);
@@ -119,7 +120,7 @@ export function RegistrationsView({ load, onDelete, exportPath, canFilterByCode,
         {(data) =>
           data.rows.length === 0 ? (
             <Empty action={page > 1 ? <Button onClick={() => url.set({ page: null })}>Back to the first page</Button> : refCode !== null ? <Button onClick={() => url.set({ ref: null, page: null })}>Show everyone</Button> : undefined}>
-              {urlQ ? "No one matches that search." : page > 1 ? "There is nothing on this page." : refCode !== null ? "Nobody has joined with this code yet." : "No registrations yet. They appear here as people register on your page."}
+              {urlQ ? "No one matches that search." : page > 1 ? "There is nothing on this page." : refCode !== null ? "Nobody has joined with this code yet." : emptyText}
             </Empty>
           ) : (
             <>

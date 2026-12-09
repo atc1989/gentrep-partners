@@ -5,6 +5,8 @@ export function describe(row: Pick<AuditRow, "action" | "detail">): string {
   const d = row.detail as Record<string, string | number>;
   switch (row.action) {
     case "tenant_created": return "Site created";
+    case "admin_added": return "An admin was added to the team";
+    case "admin_removed": return "An admin was removed from the team";
     case "registration_deleted": return "A registration was deleted";
     case "member_edited": return "A member corrected their own details";
     case "member_deleted": return "A member deleted their own registration";

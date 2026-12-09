@@ -1,10 +1,10 @@
 import { Elysia, t } from "elysia";
 import { auth } from "../auth";
-import { must } from "../db";
-import { Body, Maybe, Page, SiteBody, SlugParam, Text, Uuid } from "../schema";
-import { cleanText, csvRow, showMobile, type AdminSite, type AuditRow, type Me, type Paged, type Registration } from "../shared";
+import { must, serviceClient } from "../db";
+import { Body, EmailField, Maybe, Page, SiteBody, SlugParam, Text, Uuid } from "../schema";
+import { cleanText, csvRow, showMobile, type AdminSite, type AuditRow, type Me, type Paged, type Registration, type TeamMember } from "../shared";
 
-// Signed-in routes for a tenant's own admin, and the two every signed-in user needs (/me, /me/activate).
+// Signed-in routes for a tenant's own admins (the owner, and staff admins who get only their own invitees), and the two every signed-in user needs (/me, /me/activate).
 // Each is one call to a SQL function. The function decides who the caller is and which tenant it acts on;
 // nothing here takes a tenant id from the request.
 
@@ -66,6 +66,32 @@ export const admin = new Elysia({ prefix: "/admin" })
       headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="registrations.csv"', "cache-control": "no-store" },
     });
   })
+  // The team: the owner adds a registrant of their own site as a staff admin, by email. The database decides everything
+  // (owner? own registrant? already an admin?). Only when it answers "this registrant has no sign-in account yet" does the
+  // API make one (Auth admin, the same call the member sign-in link makes) and ask again.
+  .get("/team", async ({ db }) => must<TeamMember[]>(await db.rpc("list_team")))
+  .post(
+    "/team",
+    async ({ db, body }) => {
+      const email = body.email.trim().toLowerCase();
+      let res = await db.rpc("add_team_admin", { p_email: email });
+      if (res.error?.code === "GS409") {
+        await serviceClient().auth.admin.createUser({ email, email_confirm: true });
+        res = await db.rpc("add_team_admin", { p_email: email });
+      }
+      must(res);
+      return OK;
+    },
+    { body: Body({ email: EmailField }) },
+  )
+  .delete(
+    "/team/:id",
+    async ({ db, params }) => {
+      must(await db.rpc("remove_team_admin", { p_user: params.id }));
+      return OK;
+    },
+    { params: t.Object({ id: Uuid }) },
+  )
   .get(
     "/audit",
     async ({ db, query }) => must<{ rows: AuditRow[]; page: number; page_size: number }>(await db.rpc("list_my_audit", { p_page: query.page ?? 1 })),
