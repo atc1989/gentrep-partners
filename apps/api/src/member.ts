@@ -1,4 +1,4 @@
-import { env } from "./env";
+import { env, siteOrigin } from "./env";
 
 // A person's private invite link needs no login. The token is HMAC(LINK_SECRET, email), so a repeat registration
 // derives the same token and the page never has to say whether the email was already known. The database stores only
@@ -21,3 +21,7 @@ export async function memberToken(email: string) {
   const token = Buffer.from(sig).toString("base64url");
   return { token, hash: await hashToken(token) };
 }
+
+/** The page that turns a one-time token from the Auth admin API into a session on the tenant's own host. */
+export const linkFor = (slug: string | null, tokenHash: string, type: string) =>
+  `${siteOrigin(slug)}/auth/confirm#token_hash=${encodeURIComponent(tokenHash)}&type=${encodeURIComponent(type)}`;

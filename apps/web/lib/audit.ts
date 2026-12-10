@@ -13,6 +13,7 @@ export function describe(row: Pick<AuditRow, "action" | "detail">): string {
     case "registrations_exported": return `Registrations exported (${d.rows ?? 0} rows)`;
     case "support_granted": return `Platform support opened the registrations for 1 hour. Reason: ${d.reason ?? "none given"}`;
     case "support_view": return "Platform support viewed the registrations";
+    case "platform_member_login": return "Platform support signed in as one of your members";
     case "site_edited": return "Site edited by the platform team";
     case "slug_changed": return `Address changed from ${d.from} to ${d.to}`;
     case "tenant_suspended": return "Site suspended";

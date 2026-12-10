@@ -345,7 +345,7 @@ describe("tenant isolation: tenant A's admin against tenant B", () => {
     for (const [fn, args] of [
       ["platform_list_tenants", []], ["platform_get_tenant", [B.id]], ["platform_set_status", [B.id, "suspended"]],
       ["platform_set_slug", [B.id, "stolen"]], ["platform_grant_support", [B.id, "I would like to look"]],
-      ["platform_list_audit", []], ["platform_list_reserved", []], ["platform_add_reserved", ["x1"]], ["platform_remove_reserved", ["www"]],
+      ["platform_member_login", [B.id, crypto.randomUUID()]], ["platform_list_audit", []], ["platform_list_reserved", []], ["platform_add_reserved", ["x1"]], ["platform_remove_reserved", ["www"]],
     ] as const) {
       expect((await rpc(A.claims, fn, [...args])).code).toBe("42501");
     }
@@ -427,6 +427,49 @@ describe("platform admin (super admin)", () => {
     await root(`update public.support_access set expires_at = now() - interval '1 minute' where tenant_id = $1`, [t.id]);
     expect((await rpc(p.aal2, "list_registrations", [t.id])).code).toBe("42501");
     expect((await rpc(p.aal2, "platform_get_tenant", [t.id])).rows[0].v.support_expires_at).toBeNull();
+  });
+
+  test("platform_member_login: only inside an open grant, only for a plain member, and it is logged without the email", async () => {
+    const t = await mkTenant();
+    const email = `${uniq("m")}@example.test`;
+    await register(t.slug, email);
+    const reg = await codeOf(t.id, email);
+    const p = await mkPlatform();
+    const other = await mkTenant();
+    await register(other.slug, `${uniq("o")}@example.test`);
+
+    // No grant yet: refused. A tenant admin and a signed-out caller are refused too.
+    expect((await rpc(p.aal2, "platform_member_login", [t.id, reg.id])).code).toBe("42501");
+    expect((await rpc(t.claims, "platform_member_login", [t.id, reg.id])).code).toBe("42501");
+    expect((await rpc(null, "platform_member_login", [t.id, reg.id], "anon")).code).toBe("42501");
+
+    await rpc(p.aal2, "platform_grant_support", [t.id, "Member lost their invite QR"]);
+    expect((await rpc(p.aal1, "platform_member_login", [t.id, reg.id])).code).toBe("42501"); // second factor still counts
+    const ok = await rpc(p.aal2, "platform_member_login", [t.id, reg.id]);
+    expect(ok.code).toBeUndefined();
+    expect(ok.rows[0].v).toEqual({ email, slug: t.slug });
+
+    // The grant is for this tenant only, and the registration must belong to it.
+    const [foreign] = await root(`select id from public.registrations where tenant_id = $1`, [other.id]);
+    expect((await rpc(p.aal2, "platform_member_login", [t.id, foreign.id])).code).toBe("GS404");
+    expect((await rpc(p.aal2, "platform_member_login", [other.id, foreign.id])).code).toBe("42501");
+
+    // The tenant sees it in its own log, and the log holds no email.
+    const entry = (await rpc(t.claims, "list_my_audit")).rows[0].v.rows.find((r: any) => r.action === "platform_member_login");
+    expect(entry.actor_kind).toBe("platform_admin");
+    expect(JSON.stringify(entry)).not.toContain(email);
+
+    // A registrant whose address is also an admin account (the owner, or a super admin) is never signed in as.
+    const [owner] = await root(`select email from auth.users where id = $1`, [t.user]);
+    await register(t.slug, owner.email);
+    const ownerReg = await codeOf(t.id, owner.email);
+    const refused = await rpc(p.aal2, "platform_member_login", [t.id, ownerReg.id]);
+    expect(refused.code).toBe("GS409");
+    expect(refused.message).toContain("also an admin");
+
+    // An expired grant closes it again.
+    await root(`update public.support_access set expires_at = now() - interval '1 minute' where tenant_id = $1`, [t.id]);
+    expect((await rpc(p.aal2, "platform_member_login", [t.id, reg.id])).code).toBe("42501");
   });
 
   test("suspending a tenant locks its admin out without deleting anything; reactivating restores it", async () => {

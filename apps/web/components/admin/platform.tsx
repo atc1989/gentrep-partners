@@ -175,7 +175,7 @@ export function TenantDetailView({ id }: { id: string }) {
               {tab === "registrations" && (supportOpen ? (
                 <div className="cr-section">
                   <p className="cr-statusline">Open until {formatDate(d.support_expires_at!)}</p>
-                  <RegistrationsView load={(q, page) => call(api.platform.tenants({ id }).registrations.get({ query: { q: q || undefined, page } }))} cacheKey={id} />
+                  <RegistrationsView load={(q, page) => call(api.platform.tenants({ id }).registrations.get({ query: { q: q || undefined, page } }))} onLoginAs={(rid) => call(api.platform.tenants({ id }).registrations({ rid })["login-as"].post())} cacheKey={id} />
                 </div>
               ) : (
                 <Alert tone="info" actions={<Button variant="primary" onClick={() => open("support")}>Open registrations</Button>}>

@@ -1,6 +1,7 @@
-import { Elysia, t } from "elysia";
+import { Elysia, status, t } from "elysia";
 import { auth } from "../auth";
-import { must } from "../db";
+import { must, serviceClient } from "../db";
+import { linkFor } from "../member";
 import { Body, Page, SiteBody, SlugParam, Text, Uuid } from "../schema";
 import { cleanText, type AdminSite, type AuditRow, type Paged, type Registration, type TenantDetail, type TenantRow } from "../shared";
 
@@ -43,6 +44,27 @@ export const platform = new Elysia({ prefix: "/platform" })
     "/tenants/:id/registrations",
     async ({ db, params, query }) => must<Paged<Registration>>(await db.rpc("list_registrations", { p_tenant: params.id, p_q: query.q ?? null, p_page: query.page ?? 1 })),
     { params: Id, query: Query },
+  )
+  // "Log in as": a one-time link that opens the member's own page (their invite QR). The database decides who may (open
+  // grant, plain member, logged); this only turns its answer into a link. The link is a secret: it is returned once
+  // and never logged.
+  .post(
+    "/tenants/:id/registrations/:rid/login-as",
+    async ({ db, params, set }) => {
+      set.headers["cache-control"] = "no-store";
+      const { email, slug } = must<{ email: string; slug: string }>(await db.rpc("platform_member_login", { p_tenant: params.id, p_registration: params.rid }));
+      const svc = serviceClient();
+      await svc.auth.admin.createUser({ email, email_confirm: true }); // exists already for most people; see sendMemberLink
+      const link = await svc.auth.admin.generateLink({ type: "magiclink", email });
+      if (link.error || !link.data.properties) {
+        console.error("generateLink failed", link.error?.status, link.error?.code);
+        throw status(502, { error: "Could not make the sign-in link. Try again." });
+      }
+      // An unconfirmed account may be a stranger's half-finished sign-up: never make a session for it.
+      if (!link.data.user.email_confirmed_at) throw status(409, { error: "That person's sign-in is not confirmed, so you cannot sign in as them." });
+      return { url: linkFor(slug, link.data.properties.hashed_token, link.data.properties.verification_type) };
+    },
+    { params: t.Object({ id: Uuid, rid: Uuid }) },
   )
   .get(
     "/audit",

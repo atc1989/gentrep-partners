@@ -3,7 +3,7 @@ import { anon, must, serviceClient } from "../db";
 import { confirmMail, memberLoginMail, memberMail, resetMail, sendMail } from "../email";
 import { siteOrigin } from "../env";
 import { allow, clientIp } from "../limits";
-import { TOKEN_RE, hashToken, memberToken } from "../member";
+import { TOKEN_RE, hashToken, linkFor, memberToken } from "../member";
 import { Body, EmailField, Maybe, MemberFields, Password, SlugParam, Text } from "../schema";
 import { NOTICE_VERSION, cleanText, isSlug, normalizeMobile, type MemberCard, type PublicSite, type SlugCheck } from "../shared";
 
@@ -16,9 +16,6 @@ const OK = { ok: true } as const;
 function limit(headers: Record<string, string | undefined>, name: string, max: number, seconds: number) {
   if (!allow(`${name}:${clientIp(headers)}`, max, seconds)) throw status(429, { error: "Too many tries. Wait a moment and try again." });
 }
-
-const linkFor = (slug: string | null, tokenHash: string, type: string) =>
-  `${siteOrigin(slug)}/auth/confirm#token_hash=${encodeURIComponent(tokenHash)}&type=${encodeURIComponent(type)}`;
 
 /** Sends the sign-in link when, and only when, this address is a registrant of this active site. Never throws to the caller. */
 async function sendMemberLink(slug: string, email: string) {

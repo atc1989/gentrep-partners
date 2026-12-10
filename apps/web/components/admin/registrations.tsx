@@ -1,6 +1,6 @@
 "use client";
 import { INVITE_CODE_RE, showMobile, type Paged, type Registration } from "@gs/api/shared";
-import { Download, Search, Trash2, X } from "lucide-react";
+import { Download, LogIn, Search, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { messageOf } from "@/lib/api";
 import { downloadCsv } from "@/lib/download";
@@ -36,9 +36,11 @@ function InviteBlock({ code, name, onShowInvited }: { code: number; name: string
  * or a shared link shows the same view. The list is paged on the server (25 a time). A row opens a side panel that
  * holds every action. `canFilterByCode` is for the view whose endpoint takes a code (the tenant's own admin).
  */
-export function RegistrationsView({ load, onDelete, exportPath, canFilterByCode, cacheKey = "own", emptyText = "No registrations yet. They appear here as people register on your page." }: {
+export function RegistrationsView({ load, onDelete, onLoginAs, exportPath, canFilterByCode, cacheKey = "own", emptyText = "No registrations yet. They appear here as people register on your page." }: {
   load: (q: string, page: number, ref?: number) => Promise<Paged<Registration>>;
   onDelete?: (id: string) => Promise<unknown>;
+  /** Super admin only, inside a support grant: returns a one-time link into the member's own page. */
+  onLoginAs?: (id: string) => Promise<{ url: string }>;
   exportPath?: string;
   canFilterByCode?: boolean;
   cacheKey?: string;
@@ -66,6 +68,9 @@ export function RegistrationsView({ load, onDelete, exportPath, canFilterByCode,
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loginConfirm, setLoginConfirm] = useState(false);
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -82,6 +87,25 @@ export function RegistrationsView({ load, onDelete, exportPath, canFilterByCode,
       setError(messageOf(e));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function loginAs() {
+    if (!open || !onLoginAs) return;
+    // Open the tab now, while the click still counts, and send it to the link when it arrives (a popup opened later is blocked).
+    const tab = window.open("", "_blank");
+    if (tab) tab.opener = null;
+    setLoginBusy(true);
+    setLoginError(null);
+    try {
+      const { url } = await onLoginAs(open.id);
+      if (tab) tab.location.href = url;
+      setLoginConfirm(false);
+    } catch (e) {
+      tab?.close();
+      setLoginError(messageOf(e));
+    } finally {
+      setLoginBusy(false);
     }
   }
 
@@ -192,6 +216,12 @@ export function RegistrationsView({ load, onDelete, exportPath, canFilterByCode,
               )}
               <dt>Registered</dt><dd>{formatDate(open.created_at)}</dd>
             </dl>
+            {onLoginAs && (
+              <>
+                <hr className="cr-divider" />
+                <div><Button onClick={() => setLoginConfirm(true)}><LogIn size={16} aria-hidden /> Log in as this member</Button></div>
+              </>
+            )}
             {onDelete && exportPath && open.member_code != null && (
               <>
                 <hr className="cr-divider" />
@@ -207,6 +237,9 @@ export function RegistrationsView({ load, onDelete, exportPath, canFilterByCode,
           </>
         )}
       </SidePanel>
+      <ConfirmDialog open={loginConfirm} title="Log in as this member?" tone="primary" confirmLabel="Open their page" cancelLabel="Cancel" busy={loginBusy} error={loginError} onConfirm={loginAs} onCancel={() => { setLoginConfirm(false); setLoginError(null); }}>
+        <p>A new tab opens on {open?.full_name}&apos;s own page, as they see it. The site&apos;s admin sees this in their activity log.</p>
+      </ConfirmDialog>
       <ConfirmDialog open={confirm} title="Delete this registration?" confirmLabel="Delete registration" busy={busy} error={error} onConfirm={remove} onCancel={() => { setConfirm(false); setError(null); }}>
         <p>{open?.full_name} will be removed from your list. This cannot be undone, and the deletion is logged.</p>
       </ConfirmDialog>

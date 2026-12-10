@@ -443,6 +443,40 @@ describe("super admin", () => {
     expect(mine.find((r: any) => r.action === "support_granted").detail.reason).toBe("Tenant asked us to check their list");
   });
 
+  test("log in as a member: closed without a grant, then a one-time link into that member's own page; never as an admin", async () => {
+    const t = await signUpTenant("loginas");
+    const person = { full_name: "Lost Qr", mobile: "09171234567", city: "Cebu", consent: true };
+    await api("POST", `/public/sites/${t.slug}/registrations`, { body: { ...person, email: "lostqr@example.test" } });
+    await api("POST", `/public/sites/${t.slug}/registrations`, { body: { ...person, email: t.email } }); // the owner's own address
+    const p = await platformAdmin();
+    const id = (await api("GET", `/platform/tenants?q=${t.slug}`, { token: p.aal2 })).data.rows[0].id;
+    const loginAs = (rid: string, token = p.aal2) => api("POST", `/platform/tenants/${id}/registrations/${rid}/login-as`, { token });
+
+    expect((await loginAs(crypto.randomUUID())).status).toBe(403); // no grant yet
+    await api("POST", `/platform/tenants/${id}/support`, { token: p.aal2, body: { reason: "Member lost their invite QR" } });
+    const rows = (await api("GET", `/platform/tenants/${id}/registrations`, { token: p.aal2 })).data.rows as { id: string; email: string }[];
+    const member = rows.find((r) => r.email === "lostqr@example.test")!;
+    expect((await loginAs(member.id, t.token)).status).toBe(403); // a tenant admin cannot
+    expect((await loginAs(member.id, p.aal1)).status).toBe(403); // nor a super admin without the second factor
+
+    const r = await loginAs(member.id);
+    expect(r.status).toBe(200);
+    expect(r.data.url).toStartWith(`http://${t.slug}.localhost:3000/auth/confirm#token_hash=`);
+    const hash = new URLSearchParams(r.data.url.split("#")[1]);
+    const v = await client().auth.verifyOtp({ token_hash: hash.get("token_hash")!, type: hash.get("type") as "magiclink" });
+    expect(v.error).toBeNull();
+    const home = await api("GET", `/member/${t.slug}`, { token: v.data.session!.access_token });
+    expect(home.status).toBe(200);
+    expect(home.data.me.member_code).toBeGreaterThan(0);
+    expect((await api("GET", "/admin/registrations", { token: v.data.session!.access_token })).status).toBe(403); // a member session, not an admin one
+
+    const owner = rows.find((x) => x.email === t.email)!;
+    const refused = await loginAs(owner.id);
+    expect(refused.status).toBe(409);
+    expect(refused.data.error).toContain("also an admin");
+    expect(JSON.stringify(refused.data)).not.toContain("token_hash");
+  });
+
   test("suspend locks the tenant out and shows an unavailable site; reactivate restores; slug change moves the address", async () => {
     const t = await signUpTenant("susp");
     const p = await platformAdmin();
